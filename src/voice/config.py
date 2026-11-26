@@ -34,6 +34,30 @@ class SttConfig:
 
 
 @dataclass(frozen=True)
+class TtsConfig:
+    provider: str = "kokoro"
+    kokoro_model_path: str = "models/kokoro/kokoro-v1.0.onnx"
+    kokoro_voices_path: str = "models/kokoro/voices-v1.0.bin"
+    kokoro_voice: str = "af_heart"
+    kokoro_speed: float = 1.0
+    kokoro_lang: str = "en-us"
+    piper_voice_path: str = "models/piper/en_US-lessac-medium.onnx"
+
+
+DEFAULT_SYSTEM_PROMPT = 'You are a friendly English conversation partner for a learner. Reply in 1-2 short sentences and always end with a question. If the learner makes a grammar mistake, respond to what they said by using the corrected form in your own words, talking about the learner ("you"), never repeating their sentence word for word. Check every sentence for mistakes, including plurals, verb tenses and prepositions. Examples: if the learner says "Yesterday I go to market", reply "Oh, you went to the market yesterday? What did you buy?". If the learner says "I have two brother", reply "You have two brothers? What are their names?". Never explain a grammar rule, never say "we don\'t say", and never mention that they made a mistake.'
+
+
+@dataclass(frozen=True)
+class LlmConfig:
+    base_url: str = "https://api.groq.com/openai/v1"
+    model: str = "qwen/qwen3.8-27b"
+    api_key_env: str = "GROQ_API_KEY"
+    max_tokens: int = 120
+    temperature: float = 0.3
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT
+
+
+@dataclass(frozen=True)
 class LoggingConfig:
     level: str = "INFO"
     file: str | None = "logs/voice.log"
@@ -44,6 +68,8 @@ class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     vad: VadConfig = field(default_factory=VadConfig)
     stt: SttConfig = field(default_factory=SttConfig)
+    llm: LlmConfig = field(default_factory=LlmConfig)
+    tts: TtsConfig = field(default_factory=TtsConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
 
 
@@ -66,6 +92,8 @@ def load_config(path: str | Path | None = None) -> Config:
         "audio": AudioConfig,
         "vad": VadConfig,
         "stt": SttConfig,
+        "llm": LlmConfig,
+        "tts": TtsConfig,
         "logging": LoggingConfig,
     }
     unknown_sections = set(raw) - set(sections)

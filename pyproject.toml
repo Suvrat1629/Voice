@@ -4,8 +4,12 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "faster-whisper>=1.2.1",
+    "kokoro-onnx>=0.6.1",
     "numpy",
+    "openai>=3.59.0",
+    "piper-tts>=1.8.0",
     "pysilero-vad>=3.4.1",
+    "python-dotenv>=1.2.4",
     "sounddevice",
 ]
 
@@ -16,6 +20,8 @@ dev = ["pytest"]
 voice-hello = "voice.hello:main"
 voice-listen = "voice.listen_demo:main"
 voice-transcribe = "voice.transcribe_demo:main"
+voice-say = "voice.say_demo:main"
+voice-chat = "voice.chat:main"
 
 [build-system]
 requires = ["hatchling"]

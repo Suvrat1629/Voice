@@ -19,6 +19,23 @@ language = "en"
 beam_size = 5
 condition_on_previous_text = false
 
+[llm]
+base_url = "https://api.groq.com/openai/v1"
+model = "qwen/qwen3.8-27b"
+api_key_env = "GROQ_API_KEY"
+max_tokens = 120
+temperature = 0.3
+system_prompt = '''You are a friendly English conversation partner for a learner. Reply in 1-2 short sentences and always end with a question. If the learner makes a grammar mistake, respond to what they said by using the corrected form in your own words, talking about the learner ("you"), never repeating their sentence word for word. Check every sentence for mistakes, including plurals, verb tenses and prepositions. Examples: if the learner says "Yesterday I go to market", reply "Oh, you went to the market yesterday? What did you buy?". If the learner says "I have two brother", reply "You have two brothers? What are their names?". Never explain a grammar rule, never say "we don't say", and never mention that they made a mistake.'''
+
+[tts]
+provider = "kokoro"
+kokoro_model_path = "models/kokoro/kokoro-v1.0.onnx"
+kokoro_voices_path = "models/kokoro/voices-v1.0.bin"
+kokoro_voice = "af_heart"
+kokoro_speed = 1.0
+kokoro_lang = "en-us"
+piper_voice_path = "models/piper/en_US-lessac-medium.onnx"
+
 [logging]
 level = "INFO"
 file = "logs/voice.log"

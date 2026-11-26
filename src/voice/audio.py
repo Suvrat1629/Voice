@@ -22,7 +22,8 @@ def record(cfg: AudioConfig, seconds: float) -> np.ndarray:
     return samples
 
 
-def play(cfg: AudioConfig, samples: np.ndarray) -> None:
-    logger.info("Playing %d frames", len(samples))
-    sd.play(samples, samplerate=cfg.sample_rate, device=cfg.output_device)
+def play(cfg: AudioConfig, samples: np.ndarray, sample_rate: int | None = None) -> None:
+    rate = sample_rate or cfg.sample_rate
+    logger.info("Playing %d frames at %d Hz", len(samples), rate)
+    sd.play(samples, samplerate=rate, device=cfg.output_device)
     sd.wait()

@@ -90,3 +90,41 @@ def test_mic_chunks_drops_when_queue_is_full(monkeypatch, caplog):
             callback(np.zeros((512, 1), dtype="float32"), 512, None, None)
 
     assert "queue full" in caplog.text
+
+
+class FakeVad:
+    chunk_samples = 512
+
+    def reset(self):
+        self.was_reset = True
+
+    def probability(self, chunk):
+        return float(chunk[0])
+
+
+def fake_mic_with(chunks):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def fake_mic(cfg, chunk_samples):
+        yield iter(chunks)
+
+    return fake_mic
+
+
+def test_listen_for_utterance_returns_the_first_utterance(monkeypatch):
+    probabilities = [0.0] * 5 + [0.9] * 10 + [0.0] * 25 + [0.9] * 10 + [0.0] * 25
+    chunks = [np.full(512, p, dtype="float32") for p in probabilities]
+    monkeypatch.setattr(listener, "mic_chunks", fake_mic_with(chunks))
+    vad = FakeVad()
+
+    audio = listener.listen_for_utterance(AudioConfig(), vad, VadConfig())
+
+    assert vad.was_reset
+    assert 10 * 512 < len(audio) < 50 * 512
+
+
+def test_listen_for_utterance_returns_none_when_mic_ends(monkeypatch):
+    chunks = [np.zeros(512, dtype="float32") for _ in range(20)]
+    monkeypatch.setattr(listener, "mic_chunks", fake_mic_with(chunks))
+    assert listener.listen_for_utterance(AudioConfig(), FakeVad(), VadConfig()) is None

@@ -59,3 +59,12 @@ def test_play_passes_samples_and_output_device(monkeypatch):
     assert fake.play_args["samplerate"] == 16000
     assert fake.play_args["device"] == "speakers"
     assert fake.waited == 1
+
+
+def test_play_uses_explicit_sample_rate_over_config(monkeypatch):
+    fake = FakeSoundDevice()
+    monkeypatch.setattr(audio, "sd", fake)
+
+    audio.play(AudioConfig(sample_rate=16000), np.zeros(10, dtype="float32"), sample_rate=22050)
+
+    assert fake.play_args["samplerate"] == 22050

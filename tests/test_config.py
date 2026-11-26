@@ -1,6 +1,15 @@
 import pytest
 
-from voice.config import AudioConfig, LoggingConfig, SttConfig, VadConfig, load_config
+from voice.config import (
+    DEFAULT_SYSTEM_PROMPT,
+    AudioConfig,
+    LlmConfig,
+    LoggingConfig,
+    SttConfig,
+    TtsConfig,
+    VadConfig,
+    load_config,
+)
 
 
 def write(tmp_path, text):
@@ -21,6 +30,8 @@ def test_missing_sections_use_defaults(tmp_path):
     assert cfg.audio == AudioConfig()
     assert cfg.vad == VadConfig()
     assert cfg.stt == SttConfig()
+    assert cfg.llm == LlmConfig()
+    assert cfg.tts == TtsConfig()
     assert cfg.logging == LoggingConfig()
 
 
@@ -42,7 +53,7 @@ def test_unknown_key_raises(tmp_path):
 
 def test_unknown_section_raises(tmp_path):
     with pytest.raises(ValueError, match="Unknown config sections"):
-        load_config(write(tmp_path, "[tts]\nprovider = 'x'\n"))
+        load_config(write(tmp_path, "[bogus]\nprovider = 'x'\n"))
 
 
 def test_repo_config_has_vad_section():
@@ -67,3 +78,22 @@ def test_stt_values_override_defaults(tmp_path):
     cfg = load_config(write(tmp_path, "[stt]\nmodel = 'small.en'\n"))
     assert cfg.stt.model == "small.en"
     assert cfg.stt.beam_size == 5
+
+
+def test_repo_config_has_llm_section():
+    cfg = load_config("config.toml")
+    assert cfg.llm.api_key_env == "GROQ_API_KEY"
+    assert cfg.llm.system_prompt == DEFAULT_SYSTEM_PROMPT
+
+
+def test_llm_values_override_defaults(tmp_path):
+    cfg = load_config(write(tmp_path, "[llm]\nmodel = 'other'\n"))
+    assert cfg.llm.model == "other"
+    assert cfg.llm.system_prompt == DEFAULT_SYSTEM_PROMPT
+
+
+def test_repo_config_has_tts_section():
+    cfg = load_config("config.toml")
+    assert cfg.tts.provider == "kokoro"
+    assert cfg.tts.kokoro_voice == "af_heart"
+    assert cfg.tts.piper_voice_path.endswith("en_US-lessac-medium.onnx")

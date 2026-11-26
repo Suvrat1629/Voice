@@ -7,7 +7,7 @@ import numpy as np
 import sounddevice as sd
 
 from voice.config import AudioConfig
-from voice.segmenter import Event, UtteranceSegmenter
+from voice.segmenter import Event, UtteranceEnd, UtteranceSegmenter
 
 logger = logging.getLogger(__name__)
 
@@ -47,3 +47,13 @@ def detect_events(
     for chunk in chunks:
         probability = vad.probability(chunk)
         yield from segmenter.feed(chunk, probability)
+
+
+def listen_for_utterance(cfg: AudioConfig, vad, vad_cfg) -> np.ndarray | None:
+    vad.reset()
+    segmenter = UtteranceSegmenter(vad_cfg, vad.chunk_samples, cfg.sample_rate)
+    with mic_chunks(cfg, vad.chunk_samples) as chunks:
+        for event in detect_events(chunks, vad, segmenter):
+            if isinstance(event, UtteranceEnd):
+                return event.audio
+    return None
