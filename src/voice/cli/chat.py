@@ -1,0 +1,50 @@
+import argparse
+import functools
+import logging
+
+from voice.agent import TurnResult, VoiceAgent
+from voice.audio.devices import play
+from voice.config import load_config
+from voice.errors import ConfigError
+from voice.audio.listener import listen_for_utterance
+from voice.log import setup_logging
+from voice.pipeline import build_pipeline
+
+logger = logging.getLogger(__name__)
+
+
+def show_turn(result: TurnResult) -> None:
+    print(f"You: {result.user_text}")
+    print(f"Bot: {result.reply_text}\n")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Talk to the conversation partner.")
+    parser.add_argument("--config", default=None, help="Path to config.toml")
+    args = parser.parse_args(argv)
+
+    cfg = load_config(args.config)
+    setup_logging(cfg.logging)
+
+    try:
+        pipeline = build_pipeline(cfg)
+        pipeline.load()
+    except ConfigError as error:
+        raise SystemExit(str(error))
+
+    agent = VoiceAgent(
+        listen=functools.partial(
+            listen_for_utterance, cfg.audio, pipeline.vad, pipeline.make_segmenter
+        ),
+        stt=pipeline.stt,
+        llm=pipeline.llm,
+        tts=pipeline.tts,
+        play=functools.partial(play, cfg.audio),
+        sample_rate=cfg.audio.sample_rate,
+    )
+    print("Ready. Speak after this line, press Ctrl+C to stop. Use headphones.\n")
+    agent.run(on_turn=show_turn)
+
+
+if __name__ == "__main__":
+    main()

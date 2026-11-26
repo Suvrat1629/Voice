@@ -16,14 +16,26 @@ class AudioConfig:
 
 @dataclass(frozen=True)
 class VadConfig:
+    provider: str = "silero"
     threshold: float = 0.5
     min_speech_ms: int = 96
-    end_silence_ms: int = 700
     pre_roll_ms: int = 192
 
 
 @dataclass(frozen=True)
+class TurnConfig:
+    provider: str = "silence"
+    end_silence_ms: int = 700
+
+
+@dataclass(frozen=True)
+class BackchannelConfig:
+    provider: str = "none"
+
+
+@dataclass(frozen=True)
 class SttConfig:
+    provider: str = "faster-whisper"
     model: str = "base.en"
     device: str = "cpu"
     compute_type: str = "int8"
@@ -49,12 +61,15 @@ DEFAULT_SYSTEM_PROMPT = 'You are a friendly English conversation partner for a l
 
 @dataclass(frozen=True)
 class LlmConfig:
+    provider: str = "openai-compatible"
     base_url: str = "https://api.groq.com/openai/v1"
     model: str = "qwen/qwen3.8-27b"
     api_key_env: str = "GROQ_API_KEY"
     max_tokens: int = 120
     temperature: float = 0.3
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    ollama_base_url: str = "http://localhost:11434/v1"
+    ollama_model: str = "qwen2.5:3b"
 
 
 @dataclass(frozen=True)
@@ -67,6 +82,8 @@ class LoggingConfig:
 class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     vad: VadConfig = field(default_factory=VadConfig)
+    turn: TurnConfig = field(default_factory=TurnConfig)
+    backchannel: BackchannelConfig = field(default_factory=BackchannelConfig)
     stt: SttConfig = field(default_factory=SttConfig)
     llm: LlmConfig = field(default_factory=LlmConfig)
     tts: TtsConfig = field(default_factory=TtsConfig)
@@ -91,6 +108,8 @@ def load_config(path: str | Path | None = None) -> Config:
     sections = {
         "audio": AudioConfig,
         "vad": VadConfig,
+        "turn": TurnConfig,
+        "backchannel": BackchannelConfig,
         "stt": SttConfig,
         "llm": LlmConfig,
         "tts": TtsConfig,

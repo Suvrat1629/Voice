@@ -4,17 +4,23 @@ import numpy as np
 import pytest
 
 from voice.agent import VoiceAgent
-from voice.llm import LlmConfigError
-from voice.tts import SpeechChunk, TtsConfigError
+from voice.errors import ConfigError, InputExhausted
+from voice.stages.llm import LlmConfigError
+from voice.audio.segmenter import UtteranceEnd
+from voice.stages.tts import SpeechChunk, TtsConfigError
 
-AUDIO = np.zeros(1600, dtype="float32")
+UTTERANCE = UtteranceEnd(
+    audio=np.zeros(1600, dtype="float32"), speech_ms=1000, silence_ms=704, decision_s=0.0005
+)
 
 
 class FakeSTT:
     def __init__(self, texts):
         self.texts = list(texts)
+        self.audio_seen = []
 
     def transcribe(self, audio, sample_rate):
+        self.audio_seen.append(audio)
         return SimpleNamespace(text=self.texts.pop(0), elapsed_s=0.2)
 
 
@@ -41,7 +47,7 @@ class FakeTTS:
 
 
 def make_agent(texts, replies, listens=None):
-    items = iter(listens if listens is not None else [AUDIO] * len(texts))
+    items = iter(listens if listens is not None else [UTTERANCE] * len(texts))
     played = []
 
     def listen():
@@ -52,14 +58,16 @@ def make_agent(texts, replies, listens=None):
 
     llm = FakeLLM(replies)
     tts = FakeTTS()
+    stt = FakeSTT(texts)
     agent = VoiceAgent(
         listen=listen,
-        stt=FakeSTT(texts),
+        stt=stt,
         llm=llm,
         tts=tts,
         play=lambda samples, rate: played.append((len(samples), rate)),
         sample_rate=16000,
     )
+    agent.stt = stt
     return agent, llm, tts, played
 
 
@@ -73,14 +81,31 @@ def test_turn_runs_stt_llm_tts_and_plays_the_reply():
     assert played == [(10, 22050)]
 
 
+def test_stt_receives_the_utterance_audio():
+    agent, _, _, _ = make_agent(["hi"], ["hello"])
+    agent.run_turn()
+    assert agent.stt.audio_seen[0] is UTTERANCE.audio
+
+
 def test_turn_reports_timings():
     agent, _, _, _ = make_agent(["hi"], ["hello"])
     result = agent.run_turn()
+    assert result.turn_wait_ms == 704
+    assert result.turn_decision_s == 0.0005
     assert result.stt_s == 0.2
     assert result.llm_first_token_s == 0.1
     assert result.llm_total_s == 0.3
     assert result.tts_s >= 0
     assert result.response_s >= result.tts_s
+
+
+def test_timing_line_is_logged(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO)
+    agent, _, _, _ = make_agent(["hi"], ["hello"])
+    agent.run_turn()
+    assert "turn end after 704 ms of silence" in caplog.text
 
 
 def test_history_is_recorded_after_a_turn():
@@ -111,10 +136,10 @@ def test_blank_transcript_is_ignored_without_calling_the_llm():
     assert agent.conversation.messages == []
 
 
-def test_no_audio_returns_none():
-    agent, llm, _, _ = make_agent([], [], listens=[None])
-    assert agent.run_turn() is None
-    assert llm.seen == []
+def test_exhausted_input_propagates_from_a_single_turn():
+    agent, _, _, _ = make_agent([], [], listens=[InputExhausted])
+    with pytest.raises(InputExhausted):
+        agent.run_turn()
 
 
 def test_empty_reply_is_not_spoken():
@@ -134,12 +159,21 @@ def test_failed_llm_call_leaves_history_unchanged():
 
 def test_run_survives_a_failed_turn_and_continues():
     agent, _, _, played = make_agent(
-        ["hi", "again"], [RuntimeError("network down"), "hello"], listens=[AUDIO, AUDIO, KeyboardInterrupt]
+        ["hi", "again"],
+        [RuntimeError("network down"), "hello"],
+        listens=[UTTERANCE, UTTERANCE, KeyboardInterrupt],
     )
     seen = []
     agent.run(on_turn=seen.append)
     assert [r.reply_text for r in seen] == ["hello"]
     assert len(played) == 1
+
+
+def test_run_ends_cleanly_when_input_is_exhausted():
+    agent, _, _, _ = make_agent(["hi"], ["hello"], listens=[UTTERANCE, InputExhausted])
+    seen = []
+    agent.run(on_turn=seen.append)
+    assert [r.reply_text for r in seen] == ["hello"]
 
 
 def test_run_stops_on_ctrl_c():
@@ -150,7 +184,9 @@ def test_run_stops_on_ctrl_c():
     agent.run()
 
 
-@pytest.mark.parametrize("error", [LlmConfigError("no key"), TtsConfigError("no voice")])
+@pytest.mark.parametrize(
+    "error", [LlmConfigError("no key"), TtsConfigError("no voice"), ConfigError("bad")]
+)
 def test_run_does_not_swallow_config_errors(error):
     agent, _, _, _ = make_agent(["hi"], [error])
     with pytest.raises(type(error)):

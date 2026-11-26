@@ -6,12 +6,20 @@ input_device = "pipewire"
 output_device = "pipewire"
 
 [vad]
+provider = "silero"
 threshold = 0.5
 min_speech_ms = 96
-end_silence_ms = 700
 pre_roll_ms = 192
 
+[turn]
+provider = "silence"
+end_silence_ms = 700
+
+[backchannel]
+provider = "none"
+
 [stt]
+provider = "faster-whisper"
 model = "base.en"
 device = "cpu"
 compute_type = "int8"
@@ -20,12 +28,15 @@ beam_size = 5
 condition_on_previous_text = false
 
 [llm]
+provider = "openai-compatible"
 base_url = "https://api.groq.com/openai/v1"
 model = "qwen/qwen3.8-27b"
 api_key_env = "GROQ_API_KEY"
 max_tokens = 120
 temperature = 0.3
 system_prompt = '''You are a friendly English conversation partner for a learner. Reply in 1-2 short sentences and always end with a question. If the learner makes a grammar mistake, respond to what they said by using the corrected form in your own words, talking about the learner ("you"), never repeating their sentence word for word. Check every sentence for mistakes, including plurals, verb tenses and prepositions. Examples: if the learner says "Yesterday I go to market", reply "Oh, you went to the market yesterday? What did you buy?". If the learner says "I have two brother", reply "You have two brothers? What are their names?". Never explain a grammar rule, never say "we don't say", and never mention that they made a mistake.'''
+ollama_base_url = "http://localhost:11434/v1"
+ollama_model = "qwen2.5:3b"
 
 [tts]
 provider = "kokoro"

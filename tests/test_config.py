@@ -3,10 +3,12 @@ import pytest
 from voice.config import (
     DEFAULT_SYSTEM_PROMPT,
     AudioConfig,
+    BackchannelConfig,
     LlmConfig,
     LoggingConfig,
     SttConfig,
     TtsConfig,
+    TurnConfig,
     VadConfig,
     load_config,
 )
@@ -29,6 +31,8 @@ def test_missing_sections_use_defaults(tmp_path):
     cfg = load_config(write(tmp_path, ""))
     assert cfg.audio == AudioConfig()
     assert cfg.vad == VadConfig()
+    assert cfg.turn == TurnConfig()
+    assert cfg.backchannel == BackchannelConfig()
     assert cfg.stt == SttConfig()
     assert cfg.llm == LlmConfig()
     assert cfg.tts == TtsConfig()
@@ -58,14 +62,41 @@ def test_unknown_section_raises(tmp_path):
 
 def test_repo_config_has_vad_section():
     cfg = load_config("config.toml")
-    assert cfg.vad.end_silence_ms == 700
+    assert cfg.turn.end_silence_ms == 700
     assert cfg.vad.threshold == 0.5
 
 
 def test_vad_values_override_defaults(tmp_path):
-    cfg = load_config(write(tmp_path, "[vad]\nend_silence_ms = 1200\n"))
-    assert cfg.vad.end_silence_ms == 1200
-    assert cfg.vad.threshold == 0.5
+    cfg = load_config(write(tmp_path, "[vad]\nthreshold = 0.35\n"))
+    assert cfg.vad.threshold == 0.35
+    assert cfg.vad.min_speech_ms == 96
+
+
+def test_turn_values_override_defaults(tmp_path):
+    cfg = load_config(write(tmp_path, "[turn]\nend_silence_ms = 1200\n"))
+    assert cfg.turn.end_silence_ms == 1200
+    assert cfg.turn.provider == "silence"
+
+
+def test_end_silence_no_longer_lives_in_the_vad_section(tmp_path):
+    with pytest.raises(ValueError, match="Unknown keys in \\[vad\\]"):
+        load_config(write(tmp_path, "[vad]\nend_silence_ms = 1200\n"))
+
+
+def test_every_stage_has_a_provider_in_the_repo_config():
+    cfg = load_config("config.toml")
+    assert cfg.vad.provider == "silero"
+    assert cfg.stt.provider == "faster-whisper"
+    assert cfg.turn.provider == "silence"
+    assert cfg.backchannel.provider == "none"
+    assert cfg.llm.provider == "openai-compatible"
+    assert cfg.tts.provider == "kokoro"
+
+
+def test_ollama_settings_are_in_the_repo_config():
+    cfg = load_config("config.toml")
+    assert cfg.llm.ollama_base_url == "http://localhost:11434/v1"
+    assert cfg.llm.ollama_model
 
 
 def test_repo_config_has_stt_section():

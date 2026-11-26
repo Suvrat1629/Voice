@@ -2,8 +2,8 @@ import logging
 import time
 from dataclasses import dataclass
 
-from voice.llm import Conversation, LlmConfigError
-from voice.tts import TtsConfigError
+from voice.errors import ConfigError, InputExhausted
+from voice.stages.llm import Conversation
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 class TurnResult:
     user_text: str
     reply_text: str
+    turn_wait_ms: float
+    turn_decision_s: float
     stt_s: float
     llm_first_token_s: float | None
     llm_total_s: float
@@ -30,12 +32,10 @@ class VoiceAgent:
         self.conversation = Conversation()
 
     def run_turn(self) -> TurnResult | None:
-        audio = self._listen()
-        if audio is None:
-            return None
+        utterance = self._listen()
         heard_at = time.perf_counter()
 
-        transcript = self._stt.transcribe(audio, self._sample_rate)
+        transcript = self._stt.transcribe(utterance.audio, self._sample_rate)
         user_text = transcript.text.strip()
         if not user_text:
             logger.info("Empty transcript, ignoring")
@@ -59,6 +59,8 @@ class VoiceAgent:
         result = TurnResult(
             user_text=user_text,
             reply_text=reply.text,
+            turn_wait_ms=utterance.silence_ms,
+            turn_decision_s=utterance.decision_s,
             stt_s=transcript.elapsed_s,
             llm_first_token_s=reply.first_token_s,
             llm_total_s=reply.total_s,
@@ -66,8 +68,11 @@ class VoiceAgent:
             response_s=response_s,
         )
         logger.info(
-            "Turn timing: stt %.2f s, llm first token %s, llm total %.2f s, tts %.2f s, "
-            "end of speech to audio ready %.2f s",
+            "Turn timing: turn end after %.0f ms of silence (decision %.1f ms), stt %.2f s, "
+            "llm first token %s, llm total %.2f s, tts %.2f s, "
+            "turn end to audio ready %.2f s",
+            result.turn_wait_ms,
+            result.turn_decision_s * 1000,
             result.stt_s,
             "n/a" if result.llm_first_token_s is None else f"{result.llm_first_token_s:.2f} s",
             result.llm_total_s,
@@ -81,7 +86,10 @@ class VoiceAgent:
             while True:
                 try:
                     result = self.run_turn()
-                except (LlmConfigError, TtsConfigError):
+                except InputExhausted:
+                    logger.info("Input finished")
+                    return
+                except ConfigError:
                     raise
                 except Exception:
                     logger.exception("Turn failed, listening again")

@@ -17,11 +17,12 @@ dependencies = [
 dev = ["pytest"]
 
 [project.scripts]
-voice-hello = "voice.hello:main"
-voice-listen = "voice.listen_demo:main"
-voice-transcribe = "voice.transcribe_demo:main"
-voice-say = "voice.say_demo:main"
-voice-chat = "voice.chat:main"
+voice-hello = "voice.cli.hello:main"
+voice-listen = "voice.cli.listen_demo:main"
+voice-transcribe = "voice.cli.transcribe_demo:main"
+voice-say = "voice.cli.say_demo:main"
+voice-chat = "voice.cli.chat:main"
+voice-replay = "voice.cli.replay:main"
 
 [build-system]
 requires = ["hatchling"]
