@@ -1,11 +1,14 @@
 import argparse
+import datetime
 import logging
+from pathlib import Path
 
 from voice.agent import TurnResult, VoiceAgent
 from voice.audio.devices import Speaker
 from voice.config import load_config
 from voice.errors import ConfigError
 from voice.audio.session import Listener, MicSource
+from voice.audio.wavio import write_wav
 from voice.log import setup_logging
 from voice.pipeline import build_pipeline
 
@@ -18,9 +21,24 @@ def show_turn(result: TurnResult) -> None:
     print(f"Bot: {result.reply_text}{suffix}\n")
 
 
+def save_utterances(listen, directory: str, sample_rate: int):
+    folder = Path(directory)
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def wrapped():
+        utterance = listen()
+        name = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".wav"
+        write_wav(folder / name, utterance.audio, sample_rate)
+        logger.info("Saved utterance to %s", folder / name)
+        return utterance
+
+    return wrapped
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Talk to the conversation partner.")
     parser.add_argument("--config", default=None, help="Path to config.toml")
+    parser.add_argument("--save-dir", default=None, help="Save each utterance as a WAV here")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -42,9 +60,12 @@ def main(argv: list[str] | None = None) -> None:
             cfg.turn,
             cfg.audio.sample_rate,
         )
+        listen = listener.listen
+        if args.save_dir:
+            listen = save_utterances(listen, args.save_dir, cfg.audio.sample_rate)
         speaker = Speaker(cfg.audio)
         agent = VoiceAgent(
-            listen=listener.listen,
+            listen=listen,
             stt=pipeline.stt,
             llm=pipeline.llm,
             tts=pipeline.tts,
