@@ -39,11 +39,12 @@ class MicSource:
             logger.warning("Audio queue full, dropping a chunk")
 
     def __enter__(self) -> "MicSource":
-        self._stream.__enter__()
+        self._stream.start()
         return self
 
     def __exit__(self, *exc) -> bool:
-        return self._stream.__exit__(*exc)
+        self._stream.close()
+        return False
 
     def get(self, timeout: float | None = None) -> np.ndarray | None:
         try:

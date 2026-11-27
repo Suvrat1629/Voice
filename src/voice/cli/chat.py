@@ -1,9 +1,8 @@
 import argparse
-import functools
 import logging
 
 from voice.agent import TurnResult, VoiceAgent
-from voice.audio.devices import play, stop
+from voice.audio.devices import Speaker
 from voice.config import load_config
 from voice.errors import ConfigError
 from voice.audio.session import Listener, MicSource
@@ -43,15 +42,16 @@ def main(argv: list[str] | None = None) -> None:
             cfg.turn,
             cfg.audio.sample_rate,
         )
+        speaker = Speaker(cfg.audio)
         agent = VoiceAgent(
             listen=listener.listen,
             stt=pipeline.stt,
             llm=pipeline.llm,
             tts=pipeline.tts,
-            play=functools.partial(play, cfg.audio),
+            play=speaker.play,
             sample_rate=cfg.audio.sample_rate,
             watch=listener.watch_for_interruption,
-            stop_playback=stop,
+            stop_playback=speaker.stop,
         )
         agent.run(on_turn=show_turn)
 

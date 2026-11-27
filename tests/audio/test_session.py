@@ -153,13 +153,11 @@ def test_mic_source_returns_queued_chunks_and_none_on_timeout(monkeypatch):
         def __init__(self, **kwargs):
             holder["kwargs"] = kwargs
 
-        def __enter__(self):
+        def start(self):
             holder["entered"] = True
-            return self
 
-        def __exit__(self, *exc):
+        def close(self):
             holder["exited"] = True
-            return False
 
     monkeypatch.setattr(session.sd, "InputStream", FakeStream)
     with MicSource(AudioConfig(input_device="pipewire"), 512) as source:

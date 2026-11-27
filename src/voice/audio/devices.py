@@ -1,4 +1,5 @@
 import logging
+import threading
 
 import numpy as np
 import sounddevice as sd
@@ -29,5 +30,54 @@ def play(cfg: AudioConfig, samples: np.ndarray, sample_rate: int | None = None) 
     sd.wait()
 
 
-def stop() -> None:
-    sd.stop()
+
+class Speaker:
+    def __init__(self, cfg: AudioConfig) -> None:
+        self._cfg = cfg
+        self._lock = threading.Lock()
+        self._current: threading.Event | None = None
+
+    def play(self, samples: np.ndarray, sample_rate: int | None = None) -> None:
+        rate = sample_rate or self._cfg.sample_rate
+        data = np.asarray(samples, dtype="float32").reshape(-1, 1)
+        logger.info("Playing %d frames at %d Hz", len(data), rate)
+        cancel = threading.Event()
+        finished = threading.Event()
+        position = 0
+
+        def callback(outdata, frames, time_info, status) -> None:
+            nonlocal position
+            if cancel.is_set():
+                outdata.fill(0)
+                raise sd.CallbackStop
+            chunk = data[position : position + frames]
+            outdata[: len(chunk)] = chunk
+            outdata[len(chunk) :] = 0
+            position += frames
+            if position >= len(data):
+                raise sd.CallbackStop
+
+        with self._lock:
+            self._current = cancel
+        stream = sd.OutputStream(
+            samplerate=rate,
+            channels=1,
+            dtype="float32",
+            device=self._cfg.output_device,
+            callback=callback,
+            finished_callback=finished.set,
+        )
+        try:
+            stream.start()
+            finished.wait(len(data) / rate + 5)
+        finally:
+            stream.close()
+            with self._lock:
+                if self._current is cancel:
+                    self._current = None
+
+    def stop(self) -> None:
+        with self._lock:
+            current = self._current
+        if current is not None:
+            current.set()
