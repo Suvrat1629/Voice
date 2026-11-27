@@ -26,6 +26,7 @@ class VadConfig:
 class TurnConfig:
     provider: str = "silence"
     end_silence_ms: int = 700
+    barge_in_ms: int = 400
 
 
 @dataclass(frozen=True)

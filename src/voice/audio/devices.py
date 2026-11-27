@@ -27,3 +27,7 @@ def play(cfg: AudioConfig, samples: np.ndarray, sample_rate: int | None = None) 
     logger.info("Playing %d frames at %d Hz", len(samples), rate)
     sd.play(samples, samplerate=rate, device=cfg.output_device)
     sd.wait()
+
+
+def stop() -> None:
+    sd.stop()

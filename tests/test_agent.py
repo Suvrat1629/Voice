@@ -1,3 +1,4 @@
+import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -196,3 +197,88 @@ def test_run_does_not_swallow_config_errors(error):
     agent, _, _, _ = make_agent(["hi"], [error])
     with pytest.raises(type(error)):
         agent.run()
+
+
+def make_interruptible_agent(watch, replies=("First part here. Second part here.",)):
+    stopped = threading.Event()
+    playing = threading.Event()
+    played = []
+
+    def play(samples, rate):
+        playing.set()
+        played.append(len(samples))
+        stopped.wait(2)
+
+    agent = VoiceAgent(
+        listen=lambda: UTTERANCE,
+        stt=FakeSTT(["hello there"] * 3),
+        llm=FakeLLM(list(replies)),
+        tts=FakeTTS(),
+        play=play,
+        sample_rate=16000,
+        watch=lambda done: watch(done, playing),
+        stop_playback=stopped.set,
+    )
+    return agent, played
+
+
+def test_an_interruption_cuts_the_reply_and_keeps_only_what_was_heard():
+    def watch(done, playing):
+        playing.wait(2)
+        return True
+
+    agent, played = make_interruptible_agent(watch)
+    result = agent.run_turn()
+
+    assert result.interrupted
+    assert agent.conversation.messages[0] == {"role": "user", "content": "hello there"}
+    heard = result.reply_text
+    assert len(agent.conversation.messages) == (2 if heard else 1)
+    if heard:
+        assert agent.conversation.messages[1] == {"role": "assistant", "content": heard}
+    assert "Second part here." not in heard
+
+
+def test_an_interruption_before_anything_is_heard_saves_no_assistant_message():
+    def watch(done, playing):
+        return True
+
+    agent, _ = make_interruptible_agent(watch)
+    result = agent.run_turn()
+    assert result.interrupted
+    assert result.reply_text == ""
+    assert [m["role"] for m in agent.conversation.messages] == ["user"]
+
+
+def test_no_interruption_speaks_the_whole_reply():
+    def watch(done, playing):
+        done.wait(5)
+        return False
+
+    agent, played = make_interruptible_agent(watch)
+    agent._stop_playback = lambda: None
+    agent._play = lambda samples, rate: played.append(len(samples))
+    result = agent.run_turn()
+    assert not result.interrupted
+    assert result.reply_text == "First part here. Second part here."
+    assert len(played) == 2
+
+
+def test_an_error_from_the_watcher_stops_the_reply_and_is_raised():
+    def watch(done, playing):
+        playing.wait(2)
+        raise RuntimeError("mic died")
+
+    agent, _ = make_interruptible_agent(watch)
+    with pytest.raises(RuntimeError, match="mic died"):
+        agent.run_turn()
+
+
+def test_an_error_while_speaking_is_raised_from_the_turn():
+    def watch(done, playing):
+        done.wait(5)
+        return False
+
+    agent, _ = make_interruptible_agent(watch, replies=[RuntimeError("llm down")])
+    with pytest.raises(RuntimeError, match="llm down"):
+        agent.run_turn()

@@ -1,0 +1,186 @@
+import threading
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from voice.audio import session
+from voice.audio.segmenter import UtteranceSegmenter
+from voice.audio.session import ChunkSource, Listener, MicSource
+from voice.config import AudioConfig, TurnConfig, VadConfig
+from voice.errors import InputExhausted
+from voice.stages.turn import SilenceRule
+
+
+class ValueAsProbabilityVad:
+    chunk_samples = 512
+
+    def __init__(self):
+        self.resets = 0
+
+    def reset(self):
+        self.resets += 1
+
+    def probability(self, chunk):
+        return float(chunk[0])
+
+
+def chunks_for(probabilities):
+    return [np.full(512, p, dtype="float32") for p in probabilities]
+
+
+def make_listener(probabilities, barge_in_ms=400):
+    vad = ValueAsProbabilityVad()
+    turn_cfg = TurnConfig(barge_in_ms=barge_in_ms)
+    listener = Listener(
+        ChunkSource(chunks_for(probabilities)),
+        vad,
+        lambda: UtteranceSegmenter(VadConfig(), 512, 16000, SilenceRule(turn_cfg)),
+        VadConfig(),
+        turn_cfg,
+        16000,
+    )
+    return listener, vad
+
+
+def test_listen_returns_the_first_utterance():
+    listener, vad = make_listener([0.0] * 5 + [0.9] * 10 + [0.0] * 25)
+    utterance = listener.listen()
+    assert utterance.speech_ms > 0
+    assert vad.resets == 1
+
+
+def test_listen_raises_when_the_source_runs_out():
+    listener, _ = make_listener([0.0] * 5)
+    with pytest.raises(InputExhausted):
+        listener.listen()
+
+
+def test_sustained_speech_is_an_interruption():
+    listener, _ = make_listener([0.0] * 10 + [0.9] * 20)
+    assert listener.watch_for_interruption(threading.Event()) is True
+
+
+def test_short_speech_is_not_an_interruption():
+    listener, _ = make_listener([0.9] * 5 + [0.0] * 20)
+    done = threading.Event()
+    threading.Timer(0.3, done.set).start()
+    source = listener._source
+
+    class Endless:
+        def __init__(self):
+            self.inner = source
+            self.exhausted = False
+
+        def get(self, timeout=None):
+            try:
+                return self.inner.get(timeout)
+            except InputExhausted:
+                done.wait(1)
+                return None
+
+    listener._source = Endless()
+    assert listener.watch_for_interruption(done) is False
+
+
+def test_a_short_gap_inside_speech_does_not_reset_it():
+    listener, _ = make_listener([0.9] * 7 + [0.0] * 3 + [0.9] * 7)
+    assert listener.watch_for_interruption(threading.Event()) is True
+
+
+def test_a_long_gap_resets_the_speech_count():
+    listener, _ = make_listener([0.9] * 8 + [0.0] * 10 + [0.9] * 8 + [0.0] * 10)
+
+    class Ends:
+        def __init__(self, inner, done):
+            self.inner, self.done = inner, done
+
+        def get(self, timeout=None):
+            try:
+                return self.inner.get(timeout)
+            except InputExhausted:
+                self.done.set()
+                return None
+
+    done = threading.Event()
+    listener._source = Ends(listener._source, done)
+    assert listener.watch_for_interruption(done) is False
+
+
+def test_watch_returns_at_once_when_already_done():
+    listener, _ = make_listener([0.9] * 50)
+    done = threading.Event()
+    done.set()
+    assert listener.watch_for_interruption(done) is False
+
+
+def test_the_interrupting_speech_starts_the_next_utterance():
+    probabilities = [0.0] * 10 + [0.9] * 20 + [0.0] * 30
+    listener, vad = make_listener(probabilities)
+    assert listener.watch_for_interruption(threading.Event()) is True
+    utterance = listener.listen()
+    assert utterance.speech_ms >= 400
+    assert vad.resets == 2
+
+
+def test_carried_audio_includes_pre_roll_before_the_speech():
+    listener, _ = make_listener([0.0] * 10 + [0.9] * 20)
+    listener.watch_for_interruption(threading.Event())
+    carried = listener._carried
+    assert carried[0][0] == 0.0
+    assert carried[-1][0] == pytest.approx(0.9)
+    assert len(carried) > 13
+
+
+def test_carried_audio_is_used_only_once():
+    listener, _ = make_listener([0.9] * 20 + [0.0] * 40)
+    listener.watch_for_interruption(threading.Event())
+    listener.listen()
+    assert listener._carried == []
+
+
+def test_chunk_source_raises_when_exhausted():
+    source = ChunkSource(chunks_for([0.0]))
+    assert source.get() is not None
+    with pytest.raises(InputExhausted):
+        source.get()
+
+
+def test_mic_source_returns_queued_chunks_and_none_on_timeout(monkeypatch):
+    holder = {}
+
+    class FakeStream:
+        def __init__(self, **kwargs):
+            holder["kwargs"] = kwargs
+
+        def __enter__(self):
+            holder["entered"] = True
+            return self
+
+        def __exit__(self, *exc):
+            holder["exited"] = True
+            return False
+
+    monkeypatch.setattr(session.sd, "InputStream", FakeStream)
+    with MicSource(AudioConfig(input_device="pipewire"), 512) as source:
+        assert source.get(0.01) is None
+        holder["kwargs"]["callback"](np.ones((512, 1), dtype="float32"), 512, None, None)
+        chunk = source.get(0.1)
+        assert chunk.shape == (512,)
+    assert holder["entered"] and holder["exited"]
+    assert holder["kwargs"]["device"] == "pipewire"
+    assert holder["kwargs"]["blocksize"] == 512
+
+
+def test_mic_source_drops_chunks_when_full(monkeypatch, caplog):
+    class FakeStream:
+        def __init__(self, **kwargs):
+            pass
+
+    monkeypatch.setattr(session.sd, "InputStream", FakeStream)
+    monkeypatch.setattr(session, "MAX_QUEUED_CHUNKS", 2)
+    source = MicSource(AudioConfig(), 512)
+    for _ in range(4):
+        source._on_audio(np.ones((512, 1), dtype="float32"), 512, None, None)
+    assert source._pending.qsize() == 2
+    assert "dropping a chunk" in caplog.text

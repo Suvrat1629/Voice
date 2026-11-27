@@ -3,10 +3,10 @@ import functools
 import logging
 
 from voice.agent import TurnResult, VoiceAgent
-from voice.audio.devices import play
+from voice.audio.devices import play, stop
 from voice.config import load_config
 from voice.errors import ConfigError
-from voice.audio.listener import listen_for_utterance
+from voice.audio.session import Listener, MicSource
 from voice.log import setup_logging
 from voice.pipeline import build_pipeline
 
@@ -15,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 def show_turn(result: TurnResult) -> None:
     print(f"You: {result.user_text}")
-    print(f"Bot: {result.reply_text}\n")
+    suffix = " [interrupted]" if result.interrupted else ""
+    print(f"Bot: {result.reply_text}{suffix}\n")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -32,18 +33,27 @@ def main(argv: list[str] | None = None) -> None:
     except ConfigError as error:
         raise SystemExit(str(error))
 
-    agent = VoiceAgent(
-        listen=functools.partial(
-            listen_for_utterance, cfg.audio, pipeline.vad, pipeline.make_segmenter
-        ),
-        stt=pipeline.stt,
-        llm=pipeline.llm,
-        tts=pipeline.tts,
-        play=functools.partial(play, cfg.audio),
-        sample_rate=cfg.audio.sample_rate,
-    )
     print("Ready. Speak after this line, press Ctrl+C to stop. Use headphones.\n")
-    agent.run(on_turn=show_turn)
+    with MicSource(cfg.audio, pipeline.vad.chunk_samples) as source:
+        listener = Listener(
+            source,
+            pipeline.vad,
+            pipeline.make_segmenter,
+            cfg.vad,
+            cfg.turn,
+            cfg.audio.sample_rate,
+        )
+        agent = VoiceAgent(
+            listen=listener.listen,
+            stt=pipeline.stt,
+            llm=pipeline.llm,
+            tts=pipeline.tts,
+            play=functools.partial(play, cfg.audio),
+            sample_rate=cfg.audio.sample_rate,
+            watch=listener.watch_for_interruption,
+            stop_playback=stop,
+        )
+        agent.run(on_turn=show_turn)
 
 
 if __name__ == "__main__":

@@ -342,3 +342,90 @@ def test_the_reply_is_logged(caplog):
     caplog.set_level(logging.INFO)
     speak_stream(FakeLLM(["Hello there."]), FakeTTS(), lambda s, r: None, [])
     assert "Hello there." in caplog.text
+
+
+def test_cancel_stops_playback_and_reports_what_was_heard():
+    playing = threading.Event()
+    stop_called = threading.Event()
+    cancel = threading.Event()
+
+    def play(samples, rate):
+        playing.set()
+        stop_called.wait(5)
+
+    def stop():
+        stop_called.set()
+
+    def canceller():
+        playing.wait(5)
+        time.sleep(0.05)
+        cancel.set()
+
+    threading.Thread(target=canceller, daemon=True).start()
+    llm = FakeLLM(["First sentence here. ", "Second sentence here."])
+    reply = speak_stream(llm, FakeTTS(), play, [], cancel=cancel, stop_playback=stop)
+
+    assert reply.interrupted
+    assert stop_called.is_set()
+    assert reply.heard_text != reply.text
+    assert reply.heard_text in reply.text or reply.heard_text == ""
+
+
+def test_cancel_before_anything_is_played_hears_nothing():
+    cancel = threading.Event()
+    cancel.set()
+    play, calls = play_recorder()
+    reply = speak_stream(FakeLLM(["Hello there."]), FakeTTS(), play, [], cancel=cancel)
+    assert reply.interrupted
+    assert reply.heard_text == ""
+    assert calls == []
+
+
+def test_cancel_stops_the_llm_stream():
+    cancel = threading.Event()
+    yielded = []
+
+    def before(index):
+        yielded.append(index)
+        if index == 3:
+            cancel.set()
+        time.sleep(0.005)
+
+    deltas = [f"Sentence number {i}. " for i in range(1000)]
+    speak_stream(FakeLLM(deltas, before=before), FakeTTS(), lambda s, r: time.sleep(0.01), [], cancel=cancel)
+    time.sleep(0.1)
+    settled = len(yielded)
+    time.sleep(0.2)
+    assert len(yielded) == settled < 1000
+
+
+def test_player_heard_text_counts_only_finished_sentences_plus_a_partial_one():
+    release = threading.Event()
+    first_done = threading.Event()
+    calls = []
+
+    def play(samples, rate):
+        calls.append(1)
+        if len(calls) == 1:
+            return
+        first_done.set()
+        release.wait(5)
+
+    stops = []
+    player = SequentialPlayer(play, stop=lambda: (stops.append(1), release.set()))
+    player.start()
+    player.submit(np.zeros(100), 100, "One two three four.")
+    player.submit(np.zeros(100), 100, "Five six seven eight.")
+    first_done.wait(5)
+    time.sleep(0.5)
+    player.interrupt()
+    heard = player.heard_text()
+    assert heard.startswith("One two three four.")
+    assert len(heard.split()) < 8
+    assert stops
+
+
+def test_a_normal_reply_has_heard_text_equal_to_text():
+    reply = speak_stream(FakeLLM(["Hello there."]), FakeTTS(), lambda s, r: None, [])
+    assert not reply.interrupted
+    assert reply.heard_text == reply.text
