@@ -29,12 +29,14 @@ class FakeLLM:
         self.replies = list(replies)
         self.seen = []
 
-    def reply(self, messages):
+    def stream(self, messages):
         self.seen.append(messages)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        return SimpleNamespace(text=reply, first_token_s=0.1, total_s=0.3)
+        middle = len(reply) // 2
+        yield reply[:middle]
+        yield reply[middle:]
 
 
 class FakeTTS:
@@ -77,8 +79,9 @@ def test_turn_runs_stt_llm_tts_and_plays_the_reply():
 
     assert result.user_text == "Yesterday I go"
     assert result.reply_text == "Oh, you went? Where?"
-    assert tts.spoken == ["Oh, you went? Where?"]
-    assert played == [(10, 22050)]
+    assert tts.spoken == ["Oh, you went?", "Where?"]
+    assert played == [(10, 22050), (10, 22050)]
+    assert result.sentences == 2
 
 
 def test_stt_receives_the_utterance_audio():
@@ -93,10 +96,11 @@ def test_turn_reports_timings():
     assert result.turn_wait_ms == 704
     assert result.turn_decision_s == 0.0005
     assert result.stt_s == 0.2
-    assert result.llm_first_token_s == 0.1
-    assert result.llm_total_s == 0.3
+    assert result.llm_first_token_s is not None
+    assert result.llm_total_s >= result.llm_first_token_s
     assert result.tts_s >= 0
-    assert result.response_s >= result.tts_s
+    assert result.first_audio_s is not None
+    assert result.first_audio_s >= 0
 
 
 def test_timing_line_is_logged(caplog):
@@ -106,6 +110,7 @@ def test_timing_line_is_logged(caplog):
     agent, _, _, _ = make_agent(["hi"], ["hello"])
     agent.run_turn()
     assert "turn end after 704 ms of silence" in caplog.text
+    assert "first audio" in caplog.text
 
 
 def test_history_is_recorded_after_a_turn():

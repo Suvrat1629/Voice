@@ -3,6 +3,7 @@ import time
 from dataclasses import dataclass
 
 from voice.errors import ConfigError, InputExhausted
+from voice.speaking import speak_stream
 from voice.stages.llm import Conversation
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,8 @@ class TurnResult:
     llm_first_token_s: float | None
     llm_total_s: float
     tts_s: float
-    response_s: float
+    sentences: int
+    first_audio_s: float | None
 
 
 class VoiceAgent:
@@ -42,19 +44,16 @@ class VoiceAgent:
             return None
 
         messages = [*self.conversation.messages, {"role": "user", "content": user_text}]
-        reply = self._llm.reply(messages)
+        reply = speak_stream(self._llm, self._tts, self._play, messages)
         self.conversation.add_user(user_text)
         self.conversation.add_assistant(reply.text)
         if not reply.text:
             logger.info("Empty reply, nothing to say")
             return None
 
-        tts_start = time.perf_counter()
-        speech = self._tts.synthesize(reply.text)
-        tts_s = time.perf_counter() - tts_start
-        response_s = time.perf_counter() - heard_at
-        if speech is not None:
-            self._play(speech.samples, speech.sample_rate)
+        first_audio_s = None
+        if reply.first_audio_at is not None:
+            first_audio_s = reply.first_audio_at - heard_at
 
         result = TurnResult(
             user_text=user_text,
@@ -63,21 +62,23 @@ class VoiceAgent:
             turn_decision_s=utterance.decision_s,
             stt_s=transcript.elapsed_s,
             llm_first_token_s=reply.first_token_s,
-            llm_total_s=reply.total_s,
-            tts_s=tts_s,
-            response_s=response_s,
+            llm_total_s=reply.llm_total_s,
+            tts_s=reply.tts_s,
+            sentences=reply.sentences,
+            first_audio_s=first_audio_s,
         )
         logger.info(
             "Turn timing: turn end after %.0f ms of silence (decision %.1f ms), stt %.2f s, "
-            "llm first token %s, llm total %.2f s, tts %.2f s, "
-            "turn end to audio ready %.2f s",
+            "llm first token %s, llm total %.2f s, tts %.2f s over %d sentences, "
+            "first audio %s after turn end",
             result.turn_wait_ms,
             result.turn_decision_s * 1000,
             result.stt_s,
             "n/a" if result.llm_first_token_s is None else f"{result.llm_first_token_s:.2f} s",
             result.llm_total_s,
             result.tts_s,
-            result.response_s,
+            result.sentences,
+            "n/a" if result.first_audio_s is None else f"{result.first_audio_s:.2f} s",
         )
         return result
 

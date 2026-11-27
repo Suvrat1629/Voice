@@ -20,22 +20,25 @@ logger = logging.getLogger(__name__)
 
 def format_turn(index: int, result: TurnResult) -> str:
     first_token = "n/a" if result.llm_first_token_s is None else f"{result.llm_first_token_s:.2f} s"
+    first_audio = "n/a" if result.first_audio_s is None else f"{result.first_audio_s:.2f} s"
     return (
         f"Turn {index}: {result.user_text}\n"
         f"  bot: {result.reply_text}\n"
         f"  turn end after {result.turn_wait_ms:.0f} ms silence, "
         f"decision {result.turn_decision_s * 1000:.1f} ms, stt {result.stt_s:.2f} s, "
         f"llm first token {first_token}, llm total {result.llm_total_s:.2f} s, "
-        f"tts {result.tts_s:.2f} s, turn end to audio ready {result.response_s:.2f} s"
+        f"tts {result.tts_s:.2f} s over {result.sentences} sentences, "
+        f"first audio {first_audio} after turn end"
     )
 
 
 def summarize(results: list[TurnResult]) -> dict:
     if not results:
         return {"turns": 0}
+    first_audio = [r.first_audio_s for r in results if r.first_audio_s is not None]
     return {
         "turns": len(results),
-        "median_turn_end_to_audio_s": statistics.median(r.response_s for r in results),
+        "median_first_audio_s": statistics.median(first_audio) if first_audio else None,
         "median_stt_s": statistics.median(r.stt_s for r in results),
         "median_llm_total_s": statistics.median(r.llm_total_s for r in results),
         "median_tts_s": statistics.median(r.tts_s for r in results),

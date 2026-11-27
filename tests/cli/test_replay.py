@@ -38,8 +38,9 @@ class FakeLLM:
     def load(self):
         pass
 
-    def reply(self, messages):
-        return SimpleNamespace(text="Oh, you went?", first_token_s=0.2, total_s=0.3)
+    def stream(self, messages):
+        yield "Oh, you "
+        yield "went?"
 
 
 class FakeTTS:
@@ -95,8 +96,9 @@ def test_timing_breakdown_is_printed_per_turn(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "turn end after 704 ms silence" in out
     assert "stt 0.40 s" in out
-    assert "llm first token 0.20 s" in out
-    assert "turn end to audio ready" in out
+    assert "llm first token" in out
+    assert "over 1 sentences" in out
+    assert "first audio" in out
 
 
 def test_replay_is_silent_unless_asked_to_play(monkeypatch, tmp_path):
@@ -159,14 +161,14 @@ def test_config_errors_become_a_clean_exit(monkeypatch, tmp_path):
         replay.main([str(tmp_path / "x.wav"), "--config", str(config)])
 
 
-def result(response_s, stt_s=0.5):
-    return TurnResult("a", "b", 704, 0.0, stt_s, 0.2, 0.3, 0.1, response_s)
+def result(first_audio_s, stt_s=0.5):
+    return TurnResult("a", "b", 704, 0.0, stt_s, 0.2, 0.3, 0.1, 1, first_audio_s)
 
 
 def test_summary_uses_medians():
     summary = replay.summarize([result(1.0), result(5.0), result(2.0)])
     assert summary["turns"] == 3
-    assert summary["median_turn_end_to_audio_s"] == 2.0
+    assert summary["median_first_audio_s"] == 2.0
 
 
 def test_summary_of_nothing():
@@ -174,5 +176,15 @@ def test_summary_of_nothing():
 
 
 def test_format_handles_a_missing_first_token():
-    text = replay.format_turn(1, TurnResult("a", "b", 704, 0.0, 0.5, None, 0.3, 0.1, 1.0))
+    text = replay.format_turn(1, TurnResult("a", "b", 704, 0.0, 0.5, None, 0.3, 0.1, 1, 1.0))
     assert "llm first token n/a" in text
+
+
+def test_format_handles_a_missing_first_audio():
+    text = replay.format_turn(1, TurnResult("a", "b", 704, 0.0, 0.5, 0.2, 0.3, 0.1, 0, None))
+    assert "first audio n/a" in text
+
+
+def test_summary_ignores_turns_with_no_audio():
+    summary = replay.summarize([result(None), result(2.0)])
+    assert summary["median_first_audio_s"] == 2.0
