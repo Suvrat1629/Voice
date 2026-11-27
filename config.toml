@@ -15,6 +15,8 @@ pre_roll_ms = 192
 provider = "silence"
 end_silence_ms = 700
 barge_in_ms = 400
+ignore_reactions = true
+max_reaction_ms = 2000
 
 [backchannel]
 provider = "none"

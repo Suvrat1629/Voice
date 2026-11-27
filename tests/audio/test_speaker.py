@@ -129,3 +129,39 @@ def test_the_stream_is_closed_even_if_it_fails_to_start(monkeypatch):
     with pytest.raises(RuntimeError, match="no device"):
         Speaker(AudioConfig()).play(np.ones(10, dtype="float32"), 24000)
     assert FakeOutputStream.instances[0].closed
+
+
+def test_ducking_lowers_the_volume_and_restoring_brings_it_back():
+    speaker = Speaker(AudioConfig())
+    outputs = []
+    original = FakeOutputStream.__init__
+
+    def capture(self, **kwargs):
+        original(self, **kwargs)
+        real = self.callback
+
+        def wrapped(outdata, frames, ti, st):
+            try:
+                real(outdata, frames, ti, st)
+            finally:
+                outputs.append(outdata.copy())
+
+        self.callback = wrapped
+
+    FakeOutputStream.__init__ = capture
+    try:
+        speaker.duck(True)
+        speaker.play(np.ones(100, dtype="float32"), 24000)
+        speaker.duck(False)
+        speaker.play(np.ones(100, dtype="float32"), 24000)
+    finally:
+        FakeOutputStream.__init__ = original
+    assert outputs[0][0, 0] == pytest.approx(devices.DUCKED_GAIN)
+    assert outputs[-1][0, 0] == pytest.approx(1.0)
+
+
+def test_stop_restores_the_volume_so_the_next_reply_is_audible():
+    speaker = Speaker(AudioConfig())
+    speaker.duck(True)
+    speaker.stop()
+    assert speaker._gain == 1.0

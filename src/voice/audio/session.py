@@ -73,6 +73,8 @@ class Listener:
         vad_cfg: VadConfig,
         turn_cfg: TurnConfig,
         sample_rate: int,
+        is_interruption: Callable[[np.ndarray], bool] | None = None,
+        duck: Callable[[bool], None] | None = None,
     ) -> None:
         self._source = source
         self._vad = vad
@@ -81,6 +83,9 @@ class Listener:
         self._chunk_ms = vad.chunk_samples * 1000 / sample_rate
         self._pre_roll_chunks = max(1, round(vad_cfg.pre_roll_ms / self._chunk_ms))
         self._barge_in_ms = turn_cfg.barge_in_ms
+        self._max_reaction_ms = turn_cfg.max_reaction_ms
+        self._is_interruption = is_interruption
+        self._duck = duck or (lambda on: None)
         self._carried: list[np.ndarray] = []
 
     def _stream(self) -> Iterator[np.ndarray]:
@@ -99,12 +104,26 @@ class Listener:
                 return event
         raise InputExhausted
 
+    def _confirm(self, run: list[np.ndarray], speech_ms: float) -> bool:
+        if self._is_interruption is None or speech_ms >= self._max_reaction_ms:
+            return True
+        self._duck(True)
+        try:
+            genuine = self._is_interruption(np.concatenate(run))
+        except BaseException:
+            self._duck(False)
+            raise
+        if not genuine:
+            self._duck(False)
+        return genuine
+
     def watch_for_interruption(self, done: threading.Event) -> bool:
         self._vad.reset()
         idle: deque[np.ndarray] = deque(maxlen=self._pre_roll_chunks)
         run: list[np.ndarray] = []
         speech_ms = 0.0
         quiet = 0
+        next_check_ms = self._barge_in_ms
         while not done.is_set():
             chunk = self._source.get(0.05)
             if chunk is None:
@@ -117,6 +136,7 @@ class Listener:
                 run = [*idle, chunk]
                 speech_ms = self._chunk_ms
                 quiet = 0
+                next_check_ms = self._barge_in_ms
             elif speaking:
                 run.append(chunk)
                 speech_ms += self._chunk_ms
@@ -129,8 +149,11 @@ class Listener:
                     speech_ms = 0.0
                     idle.clear()
                 continue
-            if speech_ms >= self._barge_in_ms:
+            if speech_ms < next_check_ms:
+                continue
+            if self._confirm(run, speech_ms):
                 self._carried = run
                 logger.info("Interruption detected after %.0f ms of speech", speech_ms)
                 return True
+            next_check_ms = speech_ms + self._barge_in_ms
         return False

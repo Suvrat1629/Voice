@@ -7,6 +7,7 @@ from voice.agent import TurnResult, VoiceAgent
 from voice.audio.devices import Speaker
 from voice.config import load_config
 from voice.errors import ConfigError
+from voice.interruptions import make_interruption_check
 from voice.audio.session import Listener, MicSource
 from voice.audio.wavio import write_wav
 from voice.log import setup_logging
@@ -52,6 +53,10 @@ def main(argv: list[str] | None = None) -> None:
 
     print("Ready. Speak after this line, press Ctrl+C to stop. Use headphones.\n")
     with MicSource(cfg.audio, pipeline.vad.chunk_samples) as source:
+        speaker = Speaker(cfg.audio)
+        is_interruption = None
+        if cfg.turn.ignore_reactions:
+            is_interruption = make_interruption_check(pipeline.stt, cfg.audio.sample_rate)
         listener = Listener(
             source,
             pipeline.vad,
@@ -59,11 +64,12 @@ def main(argv: list[str] | None = None) -> None:
             cfg.vad,
             cfg.turn,
             cfg.audio.sample_rate,
+            is_interruption=is_interruption,
+            duck=speaker.duck,
         )
         listen = listener.listen
         if args.save_dir:
             listen = save_utterances(listen, args.save_dir, cfg.audio.sample_rate)
-        speaker = Speaker(cfg.audio)
         agent = VoiceAgent(
             listen=listen,
             stt=pipeline.stt,

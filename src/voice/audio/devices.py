@@ -8,6 +8,8 @@ from voice.config import AudioConfig
 
 logger = logging.getLogger(__name__)
 
+DUCKED_GAIN = 0.1
+
 
 def record(cfg: AudioConfig, seconds: float) -> np.ndarray:
     frames = int(seconds * cfg.sample_rate)
@@ -36,6 +38,7 @@ class Speaker:
         self._cfg = cfg
         self._lock = threading.Lock()
         self._current: threading.Event | None = None
+        self._gain = 1.0
 
     def play(self, samples: np.ndarray, sample_rate: int | None = None) -> None:
         rate = sample_rate or self._cfg.sample_rate
@@ -50,7 +53,7 @@ class Speaker:
             if cancel.is_set():
                 outdata.fill(0)
                 raise sd.CallbackStop
-            chunk = data[position : position + frames]
+            chunk = data[position : position + frames] * self._gain
             outdata[: len(chunk)] = chunk
             outdata[len(chunk) :] = 0
             position += frames
@@ -76,8 +79,12 @@ class Speaker:
                 if self._current is cancel:
                     self._current = None
 
+    def duck(self, on: bool) -> None:
+        self._gain = DUCKED_GAIN if on else 1.0
+
     def stop(self) -> None:
         with self._lock:
             current = self._current
         if current is not None:
             current.set()
+        self._gain = 1.0

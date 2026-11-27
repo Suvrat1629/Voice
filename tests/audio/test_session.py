@@ -182,3 +182,91 @@ def test_mic_source_drops_chunks_when_full(monkeypatch, caplog):
         source._on_audio(np.ones((512, 1), dtype="float32"), 512, None, None)
     assert source._pending.qsize() == 2
     assert "dropping a chunk" in caplog.text
+
+
+def make_checked_listener(probabilities, verdicts, barge_in_ms=400, max_reaction_ms=2000):
+    vad = ValueAsProbabilityVad()
+    turn_cfg = TurnConfig(barge_in_ms=barge_in_ms, max_reaction_ms=max_reaction_ms)
+    calls = []
+    ducks = []
+    queue_of_verdicts = list(verdicts)
+
+    def check(audio):
+        calls.append(len(audio))
+        return queue_of_verdicts.pop(0)
+
+    listener = Listener(
+        ChunkSource(chunks_for(probabilities)),
+        vad,
+        lambda: UtteranceSegmenter(VadConfig(), 512, 16000, SilenceRule(turn_cfg)),
+        VadConfig(),
+        turn_cfg,
+        16000,
+        is_interruption=check,
+        duck=ducks.append,
+    )
+    return listener, calls, ducks
+
+
+def run_until_exhausted(listener):
+    done = threading.Event()
+    source = listener._source
+
+    class Ends:
+        def get(self, timeout=None):
+            try:
+                return source.get(timeout)
+            except InputExhausted:
+                done.set()
+                return None
+
+    listener._source = Ends()
+    return listener.watch_for_interruption(done)
+
+
+def test_a_genuine_interruption_is_confirmed_by_the_check_and_stays_ducked():
+    listener, calls, ducks = make_checked_listener([0.9] * 20, [True])
+    assert listener.watch_for_interruption(threading.Event()) is True
+    assert len(calls) == 1
+    assert ducks == [True]
+
+
+def test_a_reaction_is_ignored_and_the_volume_is_restored():
+    listener, calls, ducks = make_checked_listener([0.9] * 15 + [0.0] * 10, [False])
+    assert run_until_exhausted(listener) is False
+    assert len(calls) == 1
+    assert ducks == [True, False]
+    assert listener._carried == []
+
+
+def test_speech_that_continues_after_a_reaction_is_checked_again():
+    listener, calls, ducks = make_checked_listener([0.9] * 30, [False, True])
+    assert listener.watch_for_interruption(threading.Event()) is True
+    assert len(calls) == 2
+    assert calls[1] > calls[0]
+    assert ducks == [True, False, True]
+
+
+def test_very_long_speech_interrupts_without_asking_again():
+    listener, calls, ducks = make_checked_listener([0.9] * 100, [False], max_reaction_ms=800)
+    assert listener.watch_for_interruption(threading.Event()) is True
+    assert len(calls) == 1
+
+
+def test_short_speech_never_runs_the_check():
+    listener, calls, ducks = make_checked_listener([0.9] * 5 + [0.0] * 20, [])
+    assert run_until_exhausted(listener) is False
+    assert calls == [] and ducks == []
+
+
+def test_the_audio_passed_to_the_check_includes_the_pre_roll():
+    listener, calls, _ = make_checked_listener([0.0] * 10 + [0.9] * 20, [True])
+    listener.watch_for_interruption(threading.Event())
+    assert calls[0] > 13 * 512
+
+
+def test_a_failing_check_restores_the_volume_and_raises():
+    listener, calls, ducks = make_checked_listener([0.9] * 20, [])
+    with pytest.raises(IndexError):
+        listener.watch_for_interruption(threading.Event())
+    assert ducks == [True, False]

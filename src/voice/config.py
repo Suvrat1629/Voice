@@ -27,6 +27,8 @@ class TurnConfig:
     provider: str = "silence"
     end_silence_ms: int = 700
     barge_in_ms: int = 400
+    ignore_reactions: bool = True
+    max_reaction_ms: int = 2000
 
 
 @dataclass(frozen=True)

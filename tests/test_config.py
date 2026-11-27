@@ -128,3 +128,12 @@ def test_repo_config_has_tts_section():
     assert cfg.tts.provider == "kokoro"
     assert cfg.tts.kokoro_voice == "af_heart"
     assert cfg.tts.piper_voice_path.endswith("en_US-lessac-medium.onnx")
+
+
+def test_reaction_settings_have_defaults_and_can_be_changed(tmp_path):
+    cfg = load_config(write(tmp_path, ""))
+    assert cfg.turn.ignore_reactions is True
+    assert cfg.turn.max_reaction_ms == 2000
+    cfg = load_config(write(tmp_path, "[turn]\nignore_reactions = false\nmax_reaction_ms = 900\n"))
+    assert cfg.turn.ignore_reactions is False
+    assert cfg.turn.max_reaction_ms == 900
