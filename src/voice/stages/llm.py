@@ -35,8 +35,16 @@ class Conversation:
     def messages(self) -> list[dict[str, str]]:
         return [dict(m) for m in self._messages]
 
+    def with_user(self, text: str) -> list[dict[str, str]]:
+        messages = self.messages
+        if messages and messages[-1]["role"] == "user":
+            messages[-1]["content"] = f"{messages[-1]['content']} {text}"
+        else:
+            messages.append({"role": "user", "content": text})
+        return messages
+
     def add_user(self, text: str) -> None:
-        self._messages.append({"role": "user", "content": text})
+        self._messages = self.with_user(text)
 
     def add_assistant(self, text: str) -> None:
         self._messages.append({"role": "assistant", "content": text})

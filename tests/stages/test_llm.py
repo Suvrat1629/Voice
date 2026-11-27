@@ -224,3 +224,29 @@ def test_ollama_provider_does_not_need_the_groq_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     model = llm.create_llm(LlmConfig(provider="ollama"))
     model.load()
+
+
+def test_consecutive_user_messages_are_merged_into_one():
+    conversation = Conversation()
+    conversation.add_user("first")
+    conversation.add_user("second")
+    assert conversation.messages == [{"role": "user", "content": "first second"}]
+
+
+def test_a_user_message_after_an_assistant_message_stays_separate():
+    conversation = Conversation()
+    conversation.add_user("hi")
+    conversation.add_assistant("hello")
+    conversation.add_user("again")
+    assert [m["role"] for m in conversation.messages] == ["user", "assistant", "user"]
+
+
+def test_with_user_merges_without_changing_the_history():
+    conversation = Conversation()
+    conversation.add_user("first")
+    assert conversation.with_user("second") == [{"role": "user", "content": "first second"}]
+    assert conversation.messages == [{"role": "user", "content": "first"}]
+
+
+def test_with_user_on_an_empty_conversation():
+    assert Conversation().with_user("hi") == [{"role": "user", "content": "hi"}]

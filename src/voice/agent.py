@@ -49,17 +49,17 @@ class VoiceAgent:
             logger.info("Empty transcript, ignoring")
             return None
 
-        messages = [*self.conversation.messages, {"role": "user", "content": user_text}]
+        messages = self.conversation.with_user(user_text)
         reply = self._speak(messages)
         self.conversation.add_user(user_text)
         if reply.interrupted:
             if reply.heard_text:
                 self.conversation.add_assistant(reply.heard_text)
         else:
-            self.conversation.add_assistant(reply.text)
             if not reply.text:
                 logger.info("Empty reply, nothing to say")
                 return None
+            self.conversation.add_assistant(reply.text)
 
         first_audio_s = None
         if reply.first_audio_at is not None:

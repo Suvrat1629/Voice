@@ -303,3 +303,12 @@ def test_an_error_while_speaking_is_raised_from_the_turn():
     agent, _ = make_interruptible_agent(watch, replies=[RuntimeError("llm down")])
     with pytest.raises(RuntimeError, match="llm down"):
         agent.run_turn()
+
+
+def test_an_unanswered_turn_is_merged_into_the_next_user_message():
+    agent, llm, _, _ = make_agent(["first thing", "second thing"], ["", "Sure, tell me more."])
+    agent.run_turn()
+    agent.run_turn()
+    assert llm.seen[1] == [{"role": "user", "content": "first thing second thing"}]
+    roles = [m["role"] for m in agent.conversation.messages]
+    assert all(a != b for a, b in zip(roles, roles[1:]))
