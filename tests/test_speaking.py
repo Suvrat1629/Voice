@@ -367,8 +367,7 @@ def test_cancel_stops_playback_and_reports_what_was_heard():
 
     assert reply.interrupted
     assert stop_called.is_set()
-    assert reply.heard_text != reply.text
-    assert reply.heard_text in reply.text or reply.heard_text == ""
+    assert reply.heard_text == ""
 
 
 def test_cancel_before_anything_is_played_hears_nothing():
@@ -399,7 +398,7 @@ def test_cancel_stops_the_llm_stream():
     assert len(yielded) == settled < 1000
 
 
-def test_player_heard_text_counts_only_finished_sentences_plus_a_partial_one():
+def test_player_heard_text_counts_only_sentences_that_finished_playing():
     release = threading.Event()
     first_done = threading.Event()
     calls = []
@@ -411,18 +410,30 @@ def test_player_heard_text_counts_only_finished_sentences_plus_a_partial_one():
         first_done.set()
         release.wait(5)
 
-    stops = []
-    player = SequentialPlayer(play, stop=lambda: (stops.append(1), release.set()))
+    player = SequentialPlayer(play, stop=release.set)
     player.start()
     player.submit(np.zeros(100), 100, "One two three four.")
     player.submit(np.zeros(100), 100, "Five six seven eight.")
     first_done.wait(5)
-    time.sleep(0.5)
+    time.sleep(0.2)
     player.interrupt()
-    heard = player.heard_text()
-    assert heard.startswith("One two three four.")
-    assert len(heard.split()) < 8
-    assert stops
+    assert player.heard_text() == "One two three four."
+
+
+def test_nothing_is_heard_when_the_first_sentence_is_cut():
+    started = threading.Event()
+    release = threading.Event()
+
+    def play(samples, rate):
+        started.set()
+        release.wait(5)
+
+    player = SequentialPlayer(play, stop=release.set)
+    player.start()
+    player.submit(np.zeros(100), 100, "One two three four.")
+    started.wait(5)
+    player.interrupt()
+    assert player.heard_text() == ""
 
 
 def test_a_normal_reply_has_heard_text_equal_to_text():

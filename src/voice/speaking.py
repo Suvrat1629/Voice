@@ -95,17 +95,7 @@ class SequentialPlayer:
 
     def heard_text(self) -> str:
         with self._lock:
-            parts = list(self._completed)
-            current = self._current
-            interrupted_at = self._interrupted_at
-        if current is not None and interrupted_at is not None:
-            text, duration, started = current
-            fraction = min(1.0, max(0.0, (interrupted_at - started) / duration)) if duration else 0
-            words = text.split()
-            heard = words[: int(len(words) * fraction)]
-            if heard:
-                parts.append(" ".join(heard))
-        return " ".join(part for part in parts if part)
+            return " ".join(part for part in self._completed if part)
 
     def _run(self) -> None:
         while True:

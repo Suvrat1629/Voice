@@ -1,4 +1,5 @@
 import threading
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -222,21 +223,41 @@ def make_interruptible_agent(watch, replies=("First part here. Second part here.
     return agent, played
 
 
-def test_an_interruption_cuts_the_reply_and_keeps_only_what_was_heard():
+def test_an_interruption_cuts_the_reply_and_keeps_only_whole_sentences_heard():
+    first_done = threading.Event()
+    calls = []
+    release = threading.Event()
+
+    def play(samples, rate):
+        calls.append(1)
+        if len(calls) == 1:
+            first_done.set()
+            return
+        release.wait(2)
+
     def watch(done, playing):
-        playing.wait(2)
+        first_done.wait(2)
+        time.sleep(0.1)
         return True
 
-    agent, played = make_interruptible_agent(watch)
+    agent = VoiceAgent(
+        listen=lambda: UTTERANCE,
+        stt=FakeSTT(["hello there"]),
+        llm=FakeLLM(["First part here. Second part here."]),
+        tts=FakeTTS(),
+        play=play,
+        sample_rate=16000,
+        watch=lambda done: watch(done, None),
+        stop_playback=release.set,
+    )
     result = agent.run_turn()
 
     assert result.interrupted
-    assert agent.conversation.messages[0] == {"role": "user", "content": "hello there"}
-    heard = result.reply_text
-    assert len(agent.conversation.messages) == (2 if heard else 1)
-    if heard:
-        assert agent.conversation.messages[1] == {"role": "assistant", "content": heard}
-    assert "Second part here." not in heard
+    assert result.reply_text == "First part here."
+    assert agent.conversation.messages == [
+        {"role": "user", "content": "hello there"},
+        {"role": "assistant", "content": "First part here."},
+    ]
 
 
 def test_an_interruption_before_anything_is_heard_saves_no_assistant_message():
