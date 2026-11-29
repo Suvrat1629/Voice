@@ -29,11 +29,19 @@ class TurnConfig:
     barge_in_ms: int = 400
     ignore_reactions: bool = True
     max_reaction_ms: int = 2000
+    hold_while_checking: bool = True
 
 
 @dataclass(frozen=True)
 class BackchannelConfig:
     provider: str = "none"
+    min_pause_ms: int = 300
+    max_pause_ms: int = 600
+    min_speech_ms: int = 2500
+    min_gap_s: float = 8.0
+    falling_ratio: float = 0.5
+    volume: float = 0.6
+    phrases: list[str] = field(default_factory=lambda: ["Mm-hmm.", "Yeah.", "Right.", "I see."])
 
 
 @dataclass(frozen=True)

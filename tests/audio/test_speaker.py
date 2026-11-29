@@ -131,9 +131,9 @@ def test_the_stream_is_closed_even_if_it_fails_to_start(monkeypatch):
     assert FakeOutputStream.instances[0].closed
 
 
-def test_ducking_lowers_the_volume_and_restoring_brings_it_back():
-    speaker = Speaker(AudioConfig())
-    outputs = []
+def test_the_volume_setting_scales_everything_the_speaker_plays():
+    speaker = Speaker(AudioConfig(), volume=0.5)
+    seen = []
     original = FakeOutputStream.__init__
 
     def capture(self, **kwargs):
@@ -144,24 +144,83 @@ def test_ducking_lowers_the_volume_and_restoring_brings_it_back():
             try:
                 real(outdata, frames, ti, st)
             finally:
-                outputs.append(outdata.copy())
+                seen.append(float(outdata[0, 0]))
 
         self.callback = wrapped
 
     FakeOutputStream.__init__ = capture
     try:
-        speaker.duck(True)
-        speaker.play(np.ones(100, dtype="float32"), 24000)
-        speaker.duck(False)
         speaker.play(np.ones(100, dtype="float32"), 24000)
     finally:
         FakeOutputStream.__init__ = original
-    assert outputs[0][0, 0] == pytest.approx(devices.DUCKED_GAIN)
-    assert outputs[-1][0, 0] == pytest.approx(1.0)
+    assert seen[0] == pytest.approx(0.5)
 
 
-def test_stop_restores_the_volume_so_the_next_reply_is_audible():
+def test_holding_pauses_the_audio_and_releasing_resumes_where_it_stopped():
     speaker = Speaker(AudioConfig())
-    speaker.duck(True)
+    ramp = np.arange(1, 501, dtype="float32")
+    heard = []
+    original = FakeOutputStream.__init__
+
+    def capture(self, **kwargs):
+        original(self, **kwargs)
+        real = self.callback
+
+        def wrapped(outdata, frames, ti, st):
+            try:
+                real(outdata, frames, ti, st)
+            finally:
+                heard.append(outdata[:, 0].copy())
+
+        self.callback = wrapped
+
+    FakeOutputStream.__init__ = capture
+    try:
+        worker = threading.Thread(target=speaker.play, args=(ramp, 24000))
+        speaker.hold(True)
+        worker.start()
+        time.sleep(0.1)
+        silent_blocks = len(heard)
+        assert silent_blocks > 0
+        assert all(not block.any() for block in heard)
+        speaker.hold(False)
+        worker.join(3)
+    finally:
+        FakeOutputStream.__init__ = original
+
+    assert not worker.is_alive()
+    played = np.concatenate([block for block in heard if block.any()])
+    assert played[:500].tolist() == ramp.tolist()
+
+
+def test_a_long_hold_does_not_cut_the_playback_short():
+    speaker = Speaker(AudioConfig())
+    speaker.hold(True)
+    worker = threading.Thread(target=speaker.play, args=(np.ones(250, dtype="float32"), 24000))
+    worker.start()
+    time.sleep(0.3)
+    assert worker.is_alive()
+    speaker.hold(False)
+    worker.join(3)
+    assert not worker.is_alive()
+    assert FakeOutputStream.instances[0].closed
+
+
+def test_stop_releases_a_hold_and_ends_the_playback():
+    speaker = Speaker(AudioConfig())
+    speaker.hold(True)
+    worker = threading.Thread(target=speaker.play, args=(np.ones(10_000_000, dtype="float32"), 24000))
+    worker.start()
+    time.sleep(0.1)
     speaker.stop()
-    assert speaker._gain == 1.0
+    worker.join(3)
+    assert not worker.is_alive()
+    assert not speaker._held.is_set()
+
+
+def test_the_next_reply_is_audible_after_an_interruption_while_held():
+    speaker = Speaker(AudioConfig())
+    speaker.hold(True)
+    speaker.stop()
+    speaker.play(np.ones(250, dtype="float32"), 24000)
+    assert FakeOutputStream.instances[-1].closed

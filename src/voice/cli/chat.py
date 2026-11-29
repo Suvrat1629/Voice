@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 from voice.agent import TurnResult, VoiceAgent
+from voice.audio.clips import BackchannelClips
 from voice.audio.devices import Speaker
 from voice.config import load_config
 from voice.errors import ConfigError
@@ -54,6 +55,15 @@ def main(argv: list[str] | None = None) -> None:
     print("Ready. Speak after this line, press Ctrl+C to stop. Use headphones.\n")
     with MicSource(cfg.audio, pipeline.vad.chunk_samples) as source:
         speaker = Speaker(cfg.audio)
+        on_cue = None
+        if cfg.backchannel.provider != "none":
+            clips = BackchannelClips(
+                pipeline.tts,
+                Speaker(cfg.audio, volume=cfg.backchannel.volume),
+                cfg.backchannel.phrases,
+            )
+            clips.load()
+            on_cue = clips.play
         is_interruption = None
         if cfg.turn.ignore_reactions:
             is_interruption = make_interruption_check(pipeline.stt, cfg.audio.sample_rate)
@@ -65,7 +75,8 @@ def main(argv: list[str] | None = None) -> None:
             cfg.turn,
             cfg.audio.sample_rate,
             is_interruption=is_interruption,
-            duck=speaker.duck,
+            hold=speaker.hold if cfg.turn.hold_while_checking else None,
+            on_cue=on_cue,
         )
         listen = listener.listen
         if args.save_dir:

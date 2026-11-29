@@ -88,7 +88,7 @@ def test_every_stage_has_a_provider_in_the_repo_config():
     assert cfg.vad.provider == "silero"
     assert cfg.stt.provider == "faster-whisper"
     assert cfg.turn.provider == "silence"
-    assert cfg.backchannel.provider == "none"
+    assert cfg.backchannel.provider == "pause"
     assert cfg.llm.provider == "openai-compatible"
     assert cfg.tts.provider == "kokoro"
 
@@ -137,3 +137,22 @@ def test_reaction_settings_have_defaults_and_can_be_changed(tmp_path):
     cfg = load_config(write(tmp_path, "[turn]\nignore_reactions = false\nmax_reaction_ms = 900\n"))
     assert cfg.turn.ignore_reactions is False
     assert cfg.turn.max_reaction_ms == 900
+    assert load_config(write(tmp_path, "")).turn.hold_while_checking is True
+    off = load_config(write(tmp_path, "[turn]\nhold_while_checking = false\n"))
+    assert off.turn.hold_while_checking is False
+
+
+def test_backchannel_settings_have_defaults_and_can_be_changed(tmp_path):
+    cfg = load_config(write(tmp_path, ""))
+    assert cfg.backchannel.provider == "none"
+    assert cfg.backchannel.min_pause_ms == 300
+    assert cfg.backchannel.max_pause_ms == 600
+    assert "Mm-hmm." in cfg.backchannel.phrases
+    cfg = load_config(write(tmp_path, '[backchannel]\nmin_gap_s = 3.5\nphrases = ["Yeah."]\n'))
+    assert cfg.backchannel.min_gap_s == 3.5
+    assert cfg.backchannel.phrases == ["Yeah."]
+
+
+def test_the_repo_config_keeps_the_pause_window_inside_the_turn_end():
+    cfg = load_config("config.toml")
+    assert cfg.backchannel.max_pause_ms < cfg.turn.end_silence_ms

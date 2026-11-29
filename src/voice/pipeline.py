@@ -48,7 +48,7 @@ def build_pipeline(cfg: Config) -> Pipeline:
         vad=vad,
         stt=create_stt(cfg.stt),
         end_of_turn=create_end_of_turn(cfg.turn),
-        backchannel=create_backchannel(cfg.backchannel),
+        backchannel=create_backchannel(cfg.backchannel, cfg.audio.sample_rate),
         llm=create_llm(cfg.llm),
         tts=create_tts(cfg.tts),
         vad_cfg=cfg.vad,

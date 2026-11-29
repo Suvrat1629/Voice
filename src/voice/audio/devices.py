@@ -1,5 +1,6 @@
 import logging
 import threading
+import time
 
 import numpy as np
 import sounddevice as sd
@@ -7,8 +8,6 @@ import sounddevice as sd
 from voice.config import AudioConfig
 
 logger = logging.getLogger(__name__)
-
-DUCKED_GAIN = 0.1
 
 
 def record(cfg: AudioConfig, seconds: float) -> np.ndarray:
@@ -34,15 +33,16 @@ def play(cfg: AudioConfig, samples: np.ndarray, sample_rate: int | None = None) 
 
 
 class Speaker:
-    def __init__(self, cfg: AudioConfig) -> None:
+    def __init__(self, cfg: AudioConfig, volume: float = 1.0) -> None:
         self._cfg = cfg
+        self._volume = volume
         self._lock = threading.Lock()
         self._current: threading.Event | None = None
-        self._gain = 1.0
+        self._held = threading.Event()
 
     def play(self, samples: np.ndarray, sample_rate: int | None = None) -> None:
         rate = sample_rate or self._cfg.sample_rate
-        data = np.asarray(samples, dtype="float32").reshape(-1, 1)
+        data = np.asarray(samples, dtype="float32").reshape(-1, 1) * self._volume
         logger.info("Playing %d frames at %d Hz", len(data), rate)
         cancel = threading.Event()
         finished = threading.Event()
@@ -53,7 +53,10 @@ class Speaker:
             if cancel.is_set():
                 outdata.fill(0)
                 raise sd.CallbackStop
-            chunk = data[position : position + frames] * self._gain
+            if self._held.is_set():
+                outdata.fill(0)
+                return
+            chunk = data[position : position + frames]
             outdata[: len(chunk)] = chunk
             outdata[len(chunk) :] = 0
             position += frames
@@ -72,19 +75,27 @@ class Speaker:
         )
         try:
             stream.start()
-            finished.wait(len(data) / rate + 5)
+            deadline = time.monotonic() + len(data) / rate + 5
+            while not finished.wait(0.05):
+                if self._held.is_set():
+                    deadline += 0.05
+                elif time.monotonic() > deadline:
+                    break
         finally:
             stream.close()
             with self._lock:
                 if self._current is cancel:
                     self._current = None
 
-    def duck(self, on: bool) -> None:
-        self._gain = DUCKED_GAIN if on else 1.0
+    def hold(self, on: bool) -> None:
+        if on:
+            self._held.set()
+        else:
+            self._held.clear()
 
     def stop(self) -> None:
         with self._lock:
             current = self._current
         if current is not None:
             current.set()
-        self._gain = 1.0
+        self._held.clear()

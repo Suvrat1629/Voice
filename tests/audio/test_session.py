@@ -188,7 +188,7 @@ def make_checked_listener(probabilities, verdicts, barge_in_ms=400, max_reaction
     vad = ValueAsProbabilityVad()
     turn_cfg = TurnConfig(barge_in_ms=barge_in_ms, max_reaction_ms=max_reaction_ms)
     calls = []
-    ducks = []
+    holds = []
     queue_of_verdicts = list(verdicts)
 
     def check(audio):
@@ -203,9 +203,9 @@ def make_checked_listener(probabilities, verdicts, barge_in_ms=400, max_reaction
         turn_cfg,
         16000,
         is_interruption=check,
-        duck=ducks.append,
+        hold=holds.append,
     )
-    return listener, calls, ducks
+    return listener, calls, holds
 
 
 def run_until_exhausted(listener):
@@ -224,39 +224,39 @@ def run_until_exhausted(listener):
     return listener.watch_for_interruption(done)
 
 
-def test_a_genuine_interruption_is_confirmed_by_the_check_and_stays_ducked():
-    listener, calls, ducks = make_checked_listener([0.9] * 20, [True])
+def test_a_genuine_interruption_is_confirmed_by_the_check_and_stays_held():
+    listener, calls, holds = make_checked_listener([0.9] * 20, [True])
     assert listener.watch_for_interruption(threading.Event()) is True
     assert len(calls) == 1
-    assert ducks == [True]
+    assert holds == [True]
 
 
 def test_a_reaction_is_ignored_and_the_volume_is_restored():
-    listener, calls, ducks = make_checked_listener([0.9] * 15 + [0.0] * 10, [False])
+    listener, calls, holds = make_checked_listener([0.9] * 15 + [0.0] * 10, [False])
     assert run_until_exhausted(listener) is False
     assert len(calls) == 1
-    assert ducks == [True, False]
+    assert holds == [True, False]
     assert listener._carried == []
 
 
 def test_speech_that_continues_after_a_reaction_is_checked_again():
-    listener, calls, ducks = make_checked_listener([0.9] * 30, [False, True])
+    listener, calls, holds = make_checked_listener([0.9] * 30, [False, True])
     assert listener.watch_for_interruption(threading.Event()) is True
     assert len(calls) == 2
     assert calls[1] > calls[0]
-    assert ducks == [True, False, True]
+    assert holds == [True, False, True]
 
 
 def test_very_long_speech_interrupts_without_asking_again():
-    listener, calls, ducks = make_checked_listener([0.9] * 100, [False], max_reaction_ms=800)
+    listener, calls, holds = make_checked_listener([0.9] * 100, [False], max_reaction_ms=800)
     assert listener.watch_for_interruption(threading.Event()) is True
     assert len(calls) == 1
 
 
 def test_short_speech_never_runs_the_check():
-    listener, calls, ducks = make_checked_listener([0.9] * 5 + [0.0] * 20, [])
+    listener, calls, holds = make_checked_listener([0.9] * 5 + [0.0] * 20, [])
     assert run_until_exhausted(listener) is False
-    assert calls == [] and ducks == []
+    assert calls == [] and holds == []
 
 
 def test_the_audio_passed_to_the_check_includes_the_pre_roll():
@@ -266,7 +266,46 @@ def test_the_audio_passed_to_the_check_includes_the_pre_roll():
 
 
 def test_a_failing_check_restores_the_volume_and_raises():
-    listener, calls, ducks = make_checked_listener([0.9] * 20, [])
+    listener, calls, holds = make_checked_listener([0.9] * 20, [])
     with pytest.raises(IndexError):
         listener.watch_for_interruption(threading.Event())
-    assert ducks == [True, False]
+    assert holds == [True, False]
+
+
+class CueRule:
+    def reset(self):
+        pass
+
+    def should_backchannel(self, audio, silence_ms):
+        return 250 <= silence_ms <= 300
+
+
+def test_listen_passes_backchannel_cues_to_the_callback_and_still_ends_the_turn():
+    cues = []
+    turn_cfg = TurnConfig()
+    listener = Listener(
+        ChunkSource(chunks_for([0.0] * 5 + [0.9] * 20 + [0.0] * 40)),
+        ValueAsProbabilityVad(),
+        lambda: UtteranceSegmenter(VadConfig(), 512, 16000, SilenceRule(turn_cfg), CueRule()),
+        VadConfig(),
+        turn_cfg,
+        16000,
+        on_cue=cues.append,
+    )
+    utterance = listener.listen()
+    assert utterance.speech_ms > 0
+    assert len(cues) >= 1
+    assert all(250 <= cue.silence_ms <= 300 for cue in cues)
+
+
+def test_listen_ignores_cues_when_there_is_no_callback():
+    turn_cfg = TurnConfig()
+    listener = Listener(
+        ChunkSource(chunks_for([0.0] * 5 + [0.9] * 20 + [0.0] * 40)),
+        ValueAsProbabilityVad(),
+        lambda: UtteranceSegmenter(VadConfig(), 512, 16000, SilenceRule(turn_cfg), CueRule()),
+        VadConfig(),
+        turn_cfg,
+        16000,
+    )
+    assert listener.listen().speech_ms > 0

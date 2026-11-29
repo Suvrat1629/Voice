@@ -8,7 +8,7 @@ import numpy as np
 import sounddevice as sd
 
 from voice.audio.listener import detect_events
-from voice.audio.segmenter import UtteranceEnd, UtteranceSegmenter
+from voice.audio.segmenter import BackchannelCue, UtteranceEnd, UtteranceSegmenter
 from voice.config import AudioConfig, TurnConfig, VadConfig
 from voice.errors import InputExhausted
 
@@ -74,7 +74,8 @@ class Listener:
         turn_cfg: TurnConfig,
         sample_rate: int,
         is_interruption: Callable[[np.ndarray], bool] | None = None,
-        duck: Callable[[bool], None] | None = None,
+        hold: Callable[[bool], None] | None = None,
+        on_cue: Callable[[BackchannelCue], None] | None = None,
     ) -> None:
         self._source = source
         self._vad = vad
@@ -85,7 +86,8 @@ class Listener:
         self._barge_in_ms = turn_cfg.barge_in_ms
         self._max_reaction_ms = turn_cfg.max_reaction_ms
         self._is_interruption = is_interruption
-        self._duck = duck or (lambda on: None)
+        self._hold = hold or (lambda on: None)
+        self._on_cue = on_cue
         self._carried: list[np.ndarray] = []
 
     def _stream(self) -> Iterator[np.ndarray]:
@@ -102,19 +104,21 @@ class Listener:
         for event in detect_events(self._stream(), self._vad, segmenter):
             if isinstance(event, UtteranceEnd):
                 return event
+            if isinstance(event, BackchannelCue) and self._on_cue is not None:
+                self._on_cue(event)
         raise InputExhausted
 
     def _confirm(self, run: list[np.ndarray], speech_ms: float) -> bool:
         if self._is_interruption is None or speech_ms >= self._max_reaction_ms:
             return True
-        self._duck(True)
+        self._hold(True)
         try:
             genuine = self._is_interruption(np.concatenate(run))
         except BaseException:
-            self._duck(False)
+            self._hold(False)
             raise
         if not genuine:
-            self._duck(False)
+            self._hold(False)
         return genuine
 
     def watch_for_interruption(self, done: threading.Event) -> bool:
