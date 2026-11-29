@@ -23,6 +23,7 @@ voice-transcribe = "voice.cli.transcribe_demo:main"
 voice-say = "voice.cli.say_demo:main"
 voice-chat = "voice.cli.chat:main"
 voice-replay = "voice.cli.replay:main"
+voice-bench = "voice.cli.bench:main"
 
 [build-system]
 requires = ["hatchling"]
