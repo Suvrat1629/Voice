@@ -7,3 +7,4 @@ logs/
 .env
 models/
 results/*-latest.json
+recordings/
