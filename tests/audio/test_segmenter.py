@@ -208,3 +208,73 @@ def test_backchannel_rule_is_reset_after_each_utterance():
 def test_no_backchannel_rule_means_no_cues():
     events = run(make_segmenter(), [0.9] * 5 + [0.0] * 22)
     assert not any(isinstance(e, BackchannelCue) for e in events)
+
+
+from voice.audio.segmenter import PauseCancelled, PauseDetected
+
+
+def make_speculating_segmenter(speculate_after_ms=200):
+    from voice.config import TurnConfig, VadConfig
+    from voice.stages.turn import SilenceRule
+
+    return UtteranceSegmenter(
+        VadConfig(), 512, 16000, SilenceRule(TurnConfig(end_silence_ms=700)),
+        speculate_after_ms=speculate_after_ms,
+    )
+
+
+def feed(segmenter, probabilities):
+    events = []
+    for p in probabilities:
+        events.extend(segmenter.feed(np.full(512, p, dtype="float32"), p))
+    return events
+
+
+def test_a_pause_event_is_emitted_once_per_pause_after_the_threshold():
+    segmenter = make_speculating_segmenter(200)
+    events = feed(segmenter, [0.9] * 10 + [0.0] * 12)
+    pauses = [e for e in events if isinstance(e, PauseDetected)]
+    assert len(pauses) == 1
+    assert pauses[0].silence_ms >= 200
+    assert len(pauses[0].audio) > 0
+
+
+def test_no_pause_event_before_the_threshold():
+    segmenter = make_speculating_segmenter(200)
+    events = feed(segmenter, [0.9] * 10 + [0.0] * 5)
+    assert not any(isinstance(e, PauseDetected) for e in events)
+
+
+def test_speech_after_a_pause_cancels_it_and_a_new_pause_can_follow():
+    segmenter = make_speculating_segmenter(200)
+    events = feed(segmenter, [0.9] * 10 + [0.0] * 9 + [0.9] * 5 + [0.0] * 9)
+    kinds = [type(e).__name__ for e in events if isinstance(e, (PauseDetected, PauseCancelled))]
+    assert kinds == ["PauseDetected", "PauseCancelled", "PauseDetected"]
+
+
+def test_the_turn_still_ends_after_a_pause_event():
+    segmenter = make_speculating_segmenter(200)
+    events = feed(segmenter, [0.9] * 10 + [0.0] * 30)
+    assert any(isinstance(e, UtteranceEnd) for e in events)
+    assert any(isinstance(e, PauseDetected) for e in events)
+
+
+def test_the_pause_audio_is_a_prefix_of_the_final_audio():
+    segmenter = make_speculating_segmenter(200)
+    events = feed(segmenter, [0.9] * 10 + [0.0] * 30)
+    pause = next(e for e in events if isinstance(e, PauseDetected))
+    end = next(e for e in events if isinstance(e, UtteranceEnd))
+    assert np.array_equal(end.audio[: len(pause.audio)], pause.audio)
+    assert len(end.audio) > len(pause.audio)
+
+
+def test_speculation_is_off_by_default():
+    segmenter = make_speculating_segmenter(0)
+    events = feed(segmenter, [0.9] * 10 + [0.0] * 30)
+    assert not any(isinstance(e, (PauseDetected, PauseCancelled)) for e in events)
+
+
+def test_speculation_state_resets_between_utterances():
+    segmenter = make_speculating_segmenter(200)
+    events = feed(segmenter, ([0.9] * 10 + [0.0] * 30) * 2)
+    assert len([e for e in events if isinstance(e, PauseDetected)]) == 2

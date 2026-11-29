@@ -1,4 +1,5 @@
 import argparse
+import dataclasses
 import json
 import logging
 import sys
@@ -32,12 +33,22 @@ def command_latency(args, cfg, pipeline) -> int:
     if not wavs:
         raise SystemExit(f"No WAV files in {args.clips}")
     print(f"Running {len(wavs)} clips x {args.repeats} runs through the full pipeline\n")
-    rows = benchmarks.run_latency(pipeline, cfg, wavs, args.repeats)
+    rows = benchmarks.run_latency(pipeline, cfg, wavs, args.repeats, args.realtime)
     summary = benchmarks.summarize_latency(rows)
     print(benchmarks.format_latency(summary))
 
     if args.out:
-        save_json(args.out, {"clips": args.clips, "repeats": args.repeats, "rows": rows, "summary": summary})
+        save_json(
+            args.out,
+            {
+                "clips": args.clips,
+                "repeats": args.repeats,
+                "realtime": args.realtime,
+                "speculate_after_ms": cfg.turn.speculate_after_ms,
+                "rows": rows,
+                "summary": summary,
+            },
+        )
 
     if args.baseline:
         baseline = json.loads(Path(args.baseline).read_text())["summary"]
@@ -93,6 +104,15 @@ def main(argv: list[str] | None = None) -> None:
     latency.add_argument("--out", default=None, help="Write rows and summary to this JSON file")
     latency.add_argument("--baseline", default=None, help="Fail if slower than this saved JSON")
     latency.add_argument("--tolerance", type=float, default=0.2)
+    latency.add_argument(
+        "--realtime",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Play the clips at real-time speed so the silence wait really elapses",
+    )
+    latency.add_argument(
+        "--speculate-ms", type=int, default=None, help="Override speculate_after_ms (0 turns it off)"
+    )
     latency.set_defaults(handler=command_latency)
 
     barge = sub.add_parser("barge-in", help="Measure how fast the bot goes quiet when interrupted")
@@ -103,6 +123,9 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
+    override = getattr(args, "speculate_ms", None)
+    if override is not None:
+        cfg = dataclasses.replace(cfg, turn=dataclasses.replace(cfg.turn, speculate_after_ms=override))
     setup_logging(cfg.logging)
     try:
         pipeline = build_pipeline(cfg)

@@ -105,3 +105,21 @@ def test_load_loads_the_llm_stt_and_tts():
     pipeline.load()
     assert sorted(calls) == ["llm", "stt", "tts"]
     assert calls[0] == "llm"
+
+
+def test_speculative_stt_exists_only_when_enabled():
+    from voice.speculative import SpeculativeSTT
+
+    base = dict(
+        vad=None, stt=object(), end_of_turn=None, backchannel=None, llm=None, tts=None,
+        vad_cfg=VadConfig(), sample_rate=16000,
+    )
+    assert Pipeline(**base).speculative_stt() is None
+    assert isinstance(Pipeline(**base, speculate_after_ms=300).speculative_stt(), SpeculativeSTT)
+
+
+def test_build_pipeline_takes_the_speculation_setting_from_the_config():
+    from voice.config import Config, TurnConfig
+
+    cfg = Config(turn=TurnConfig(speculate_after_ms=250))
+    assert build_pipeline(cfg).speculate_after_ms == 250

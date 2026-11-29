@@ -8,7 +8,13 @@ import sounddevice as sd
 
 from voice.config import AudioConfig
 from voice.errors import InputExhausted
-from voice.audio.segmenter import Event, UtteranceEnd, UtteranceSegmenter
+from voice.audio.segmenter import (
+    Event,
+    PauseCancelled,
+    PauseDetected,
+    UtteranceEnd,
+    UtteranceSegmenter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +81,7 @@ def listen_for_utterance(
 
 
 def utterances_from_chunks(
-    chunks: Iterable[np.ndarray], vad, segmenter: UtteranceSegmenter
+    chunks: Iterable[np.ndarray], vad, segmenter: UtteranceSegmenter, on_pause=None
 ) -> Callable[[], UtteranceEnd]:
     events = detect_events(chunks, vad, segmenter)
 
@@ -83,6 +89,8 @@ def utterances_from_chunks(
         for event in events:
             if isinstance(event, UtteranceEnd):
                 return event
+            if on_pause is not None and isinstance(event, (PauseDetected, PauseCancelled)):
+                on_pause(event)
         raise InputExhausted
 
     return listen

@@ -11,6 +11,7 @@ from voice.audio.session import Listener
 from voice.audio.wavio import read_wav
 from voice.config import Config
 
+TAIL_SILENCE_S = 1.0
 LATENCY_KEYS = (
     "stt_s",
     "llm_first_token_s",
@@ -57,17 +58,41 @@ def latency_row(wav: str, run: int, result: TurnResult) -> dict:
     }
 
 
-def run_latency(pipeline, cfg: Config, wavs: list[Path], repeats: int) -> list[dict]:
+def paced(chunks, chunk_s: float, clock=time.perf_counter, sleep=time.sleep):
+    start = clock()
+    for index, chunk in enumerate(chunks):
+        wait = start + index * chunk_s - clock()
+        if wait > 0:
+            sleep(wait)
+        yield chunk
+
+
+def run_latency(
+    pipeline, cfg: Config, wavs: list[Path], repeats: int, realtime: bool = True
+) -> list[dict]:
     rows = []
     for wav in wavs:
         samples, rate = read_wav(wav)
         for run in range(1, repeats + 1):
             pipeline.vad.reset()
-            chunks = wav_chunks(samples, pipeline.vad.chunk_samples, rate)
-            listen = utterances_from_chunks(chunks, pipeline.vad, pipeline.make_segmenter())
+            chunks = wav_chunks(samples, pipeline.vad.chunk_samples, rate, TAIL_SILENCE_S)
+            if realtime:
+                chunks = paced(chunks, pipeline.vad.chunk_samples / rate)
+            speculative = pipeline.speculative_stt()
+            listen = utterances_from_chunks(
+                chunks,
+                pipeline.vad,
+                pipeline.make_segmenter(),
+                speculative.on_pause if speculative else None,
+            )
             results: list[TurnResult] = []
             agent = VoiceAgent(
-                listen, pipeline.stt, pipeline.llm, pipeline.tts, lambda s, r: None, rate
+                listen,
+                speculative or pipeline.stt,
+                pipeline.llm,
+                pipeline.tts,
+                lambda s, r: None,
+                rate,
             )
             agent.run(on_turn=results.append)
             rows.extend(latency_row(wav.name, run, result) for result in results)

@@ -69,7 +69,13 @@ def main(argv: list[str] | None = None) -> None:
 
     pipeline.vad.reset()
     chunks = wav_chunks(samples, pipeline.vad.chunk_samples, rate, args.tail_silence)
-    listen = utterances_from_chunks(chunks, pipeline.vad, pipeline.make_segmenter())
+    speculative = pipeline.speculative_stt()
+    listen = utterances_from_chunks(
+        chunks,
+        pipeline.vad,
+        pipeline.make_segmenter(),
+        speculative.on_pause if speculative else None,
+    )
     speak = functools.partial(play, cfg.audio) if args.play else (lambda samples, rate: None)
 
     results: list[TurnResult] = []
@@ -78,7 +84,8 @@ def main(argv: list[str] | None = None) -> None:
         results.append(result)
         print(format_turn(len(results), result))
 
-    agent = VoiceAgent(listen, pipeline.stt, pipeline.llm, pipeline.tts, speak, rate)
+    stt = speculative or pipeline.stt
+    agent = VoiceAgent(listen, stt, pipeline.llm, pipeline.tts, speak, rate)
     agent.run(on_turn=on_turn)
 
     summary = summarize(results)

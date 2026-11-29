@@ -67,6 +67,7 @@ def main(argv: list[str] | None = None) -> None:
         is_interruption = None
         if cfg.turn.ignore_reactions:
             is_interruption = make_interruption_check(pipeline.stt, cfg.audio.sample_rate)
+        speculative = pipeline.speculative_stt()
         listener = Listener(
             source,
             pipeline.vad,
@@ -77,13 +78,14 @@ def main(argv: list[str] | None = None) -> None:
             is_interruption=is_interruption,
             hold=speaker.hold if cfg.turn.hold_while_checking else None,
             on_cue=on_cue,
+            on_pause=speculative.on_pause if speculative else None,
         )
         listen = listener.listen
         if args.save_dir:
             listen = save_utterances(listen, args.save_dir, cfg.audio.sample_rate)
         agent = VoiceAgent(
             listen=listen,
-            stt=pipeline.stt,
+            stt=speculative or pipeline.stt,
             llm=pipeline.llm,
             tts=pipeline.tts,
             play=speaker.play,

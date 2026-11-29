@@ -156,3 +156,15 @@ def test_backchannel_settings_have_defaults_and_can_be_changed(tmp_path):
 def test_the_repo_config_keeps_the_pause_window_inside_the_turn_end():
     cfg = load_config("config.toml")
     assert cfg.backchannel.max_pause_ms < cfg.turn.end_silence_ms
+
+
+def test_speculation_setting_has_a_default_and_can_be_turned_off(tmp_path):
+    assert load_config(write(tmp_path, "")).turn.speculate_after_ms == 300
+    assert load_config("config.toml").turn.speculate_after_ms == 300
+    off = load_config(write(tmp_path, "[turn]\nspeculate_after_ms = 0\n"))
+    assert off.turn.speculate_after_ms == 0
+
+
+def test_speculation_starts_before_the_turn_ends():
+    cfg = load_config("config.toml")
+    assert 0 < cfg.turn.speculate_after_ms < cfg.turn.end_silence_ms

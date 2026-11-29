@@ -8,7 +8,13 @@ import numpy as np
 import sounddevice as sd
 
 from voice.audio.listener import detect_events
-from voice.audio.segmenter import BackchannelCue, UtteranceEnd, UtteranceSegmenter
+from voice.audio.segmenter import (
+    BackchannelCue,
+    PauseCancelled,
+    PauseDetected,
+    UtteranceEnd,
+    UtteranceSegmenter,
+)
 from voice.config import AudioConfig, TurnConfig, VadConfig
 from voice.errors import InputExhausted
 
@@ -76,6 +82,7 @@ class Listener:
         is_interruption: Callable[[np.ndarray], bool] | None = None,
         hold: Callable[[bool], None] | None = None,
         on_cue: Callable[[BackchannelCue], None] | None = None,
+        on_pause: Callable[[PauseDetected | PauseCancelled], None] | None = None,
     ) -> None:
         self._source = source
         self._vad = vad
@@ -88,6 +95,7 @@ class Listener:
         self._is_interruption = is_interruption
         self._hold = hold or (lambda on: None)
         self._on_cue = on_cue
+        self._on_pause = on_pause
         self._carried: list[np.ndarray] = []
 
     def _stream(self) -> Iterator[np.ndarray]:
@@ -106,6 +114,8 @@ class Listener:
                 return event
             if isinstance(event, BackchannelCue) and self._on_cue is not None:
                 self._on_cue(event)
+            if isinstance(event, (PauseDetected, PauseCancelled)) and self._on_pause is not None:
+                self._on_pause(event)
         raise InputExhausted
 
     def _confirm(self, run: list[np.ndarray], speech_ms: float) -> bool:

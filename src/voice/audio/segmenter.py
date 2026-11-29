@@ -20,6 +20,17 @@ class BackchannelCue:
 
 
 @dataclass(frozen=True)
+class PauseDetected:
+    audio: np.ndarray
+    silence_ms: float
+
+
+@dataclass(frozen=True)
+class PauseCancelled:
+    pass
+
+
+@dataclass(frozen=True)
 class UtteranceEnd:
     audio: np.ndarray
     speech_ms: float
@@ -27,7 +38,7 @@ class UtteranceEnd:
     decision_s: float = 0.0
 
 
-Event = SpeechStart | BackchannelCue | UtteranceEnd
+Event = SpeechStart | BackchannelCue | PauseDetected | PauseCancelled | UtteranceEnd
 
 
 class UtteranceSegmenter:
@@ -38,6 +49,7 @@ class UtteranceSegmenter:
         sample_rate: int,
         end_of_turn,
         backchannel=None,
+        speculate_after_ms: int = 0,
     ) -> None:
         self._chunk_ms = 1000 * chunk_samples / sample_rate
         self._threshold = cfg.threshold
@@ -46,6 +58,7 @@ class UtteranceSegmenter:
         pre_roll_chunks = round(cfg.pre_roll_ms / self._chunk_ms)
         self._end_of_turn = end_of_turn
         self._backchannel = backchannel
+        self._speculate_after_ms = speculate_after_ms
         self._recent: deque[np.ndarray] = deque(
             maxlen=pre_roll_chunks + self._min_speech_chunks
         )
@@ -63,6 +76,7 @@ class UtteranceSegmenter:
         self._silence_run = 0
         self._speech_chunks = 0
         self._decision_s = 0.0
+        self._speculating = False
         self._end_of_turn.reset()
         if self._backchannel is not None:
             self._backchannel.reset()
@@ -93,6 +107,9 @@ class UtteranceSegmenter:
         if probability >= self._release_threshold:
             self._silence_run = 0
             self._speech_chunks += 1
+            if self._speculating:
+                self._speculating = False
+                return [PauseCancelled()]
             return []
 
         self._silence_run += 1
@@ -113,8 +130,16 @@ class UtteranceSegmenter:
             self._reset()
             return [event]
 
+        events: list[Event] = []
+        if (
+            self._speculate_after_ms
+            and not self._speculating
+            and silence_ms >= self._speculate_after_ms
+        ):
+            self._speculating = True
+            events.append(PauseDetected(audio=audio, silence_ms=silence_ms))
         if self._backchannel is not None and self._backchannel.should_backchannel(
             audio, silence_ms
         ):
-            return [BackchannelCue(silence_ms=silence_ms)]
-        return []
+            events.append(BackchannelCue(silence_ms=silence_ms))
+        return events

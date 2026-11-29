@@ -181,3 +181,32 @@ def test_barge_in_summary_counts_correct_decisions():
     assert summary["reaction"]["clips"] == 1
     assert summary["reaction"]["correct"] == 1
     assert summary["interruption"]["silent_after_s"]["n"] == 2
+
+
+def test_paced_releases_chunks_on_a_schedule():
+    ticks = {"now": 0.0}
+    slept = []
+
+    def clock():
+        return ticks["now"]
+
+    def sleep(seconds):
+        slept.append(seconds)
+        ticks["now"] += seconds
+
+    out = list(benchmarks.paced([1, 2, 3, 4], 0.5, clock, sleep))
+    assert out == [1, 2, 3, 4]
+    assert ticks["now"] == pytest.approx(1.5)
+    assert sum(slept) == pytest.approx(1.5)
+
+
+def test_paced_does_not_sleep_when_already_behind():
+    ticks = {"now": 0.0}
+
+    def clock():
+        ticks["now"] += 1.0
+        return ticks["now"]
+
+    slept = []
+    list(benchmarks.paced([1, 2, 3], 0.1, clock, slept.append))
+    assert slept == []

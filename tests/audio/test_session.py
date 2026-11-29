@@ -309,3 +309,23 @@ def test_listen_ignores_cues_when_there_is_no_callback():
         16000,
     )
     assert listener.listen().speech_ms > 0
+
+
+def test_listen_passes_pause_events_to_the_callback():
+    from voice.audio.segmenter import PauseCancelled, PauseDetected
+
+    seen = []
+    turn_cfg = TurnConfig()
+    listener = Listener(
+        ChunkSource(chunks_for([0.0] * 5 + [0.9] * 20 + [0.0] * 8 + [0.9] * 5 + [0.0] * 40)),
+        ValueAsProbabilityVad(),
+        lambda: UtteranceSegmenter(VadConfig(), 512, 16000, SilenceRule(turn_cfg), speculate_after_ms=200),
+        VadConfig(),
+        turn_cfg,
+        16000,
+        on_pause=seen.append,
+    )
+    assert listener.listen().speech_ms > 0
+    kinds = [type(e).__name__ for e in seen]
+    assert kinds[0] == "PauseDetected"
+    assert "PauseCancelled" in kinds

@@ -8,7 +8,9 @@ from voice.cli import bench
 
 
 def args(tmp_path, **kwargs):
-    base = dict(clips=str(tmp_path), repeats=1, limit=None, out=None, baseline=None, tolerance=0.2)
+    base = dict(
+        clips=str(tmp_path), repeats=1, limit=None, out=None, baseline=None, tolerance=0.2, realtime=True
+    )
     base.update(kwargs)
     return SimpleNamespace(**base)
 
@@ -38,7 +40,8 @@ def test_latency_command_prints_and_saves(tmp_path, monkeypatch, capsys):
     (tmp_path / "a.wav").write_bytes(b"")
     monkeypatch.setattr(benchmarks, "run_latency", lambda *a: [row(1.0), row(1.2)])
     out = tmp_path / "out" / "latency.json"
-    code = bench.command_latency(args(tmp_path, out=str(out)), None, None)
+    cfg = SimpleNamespace(turn=SimpleNamespace(speculate_after_ms=200))
+    code = bench.command_latency(args(tmp_path, out=str(out)), cfg, None)
     assert code == 0
     saved = json.loads(out.read_text())
     assert saved["summary"]["first_audio_s"]["n"] == 2

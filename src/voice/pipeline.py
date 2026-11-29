@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from voice.speculative import SpeculativeSTT
 from voice.stages.backchannel import create_backchannel
 from voice.config import Config, VadConfig
 from voice.errors import ConfigError
@@ -21,6 +22,7 @@ class Pipeline:
     tts: object
     vad_cfg: VadConfig
     sample_rate: int
+    speculate_after_ms: int = 0
 
     def make_segmenter(self) -> UtteranceSegmenter:
         return UtteranceSegmenter(
@@ -29,7 +31,13 @@ class Pipeline:
             self.sample_rate,
             self.end_of_turn,
             self.backchannel,
+            self.speculate_after_ms,
         )
+
+    def speculative_stt(self) -> SpeculativeSTT | None:
+        if not self.speculate_after_ms:
+            return None
+        return SpeculativeSTT(self.stt, self.sample_rate)
 
     def load(self) -> None:
         self.llm.load()
@@ -53,4 +61,5 @@ def build_pipeline(cfg: Config) -> Pipeline:
         tts=create_tts(cfg.tts),
         vad_cfg=cfg.vad,
         sample_rate=cfg.audio.sample_rate,
+        speculate_after_ms=cfg.turn.speculate_after_ms,
     )

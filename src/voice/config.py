@@ -30,6 +30,7 @@ class TurnConfig:
     ignore_reactions: bool = True
     max_reaction_ms: int = 2000
     hold_while_checking: bool = True
+    speculate_after_ms: int = 300
 
 
 @dataclass(frozen=True)

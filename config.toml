@@ -18,6 +18,7 @@ barge_in_ms = 400
 ignore_reactions = true
 max_reaction_ms = 2000
 hold_while_checking = true
+speculate_after_ms = 300
 
 [backchannel]
 provider = "pause"
