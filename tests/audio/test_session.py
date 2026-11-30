@@ -329,3 +329,33 @@ def test_listen_passes_pause_events_to_the_callback():
     kinds = [type(e).__name__ for e in seen]
     assert kinds[0] == "PauseDetected"
     assert "PauseCancelled" in kinds
+
+
+def test_listen_reports_every_event_to_the_event_callback():
+    from voice.audio.segmenter import SpeechStart, UtteranceEnd
+
+    listener, _ = make_listener([0.0] * 5 + [0.9] * 10 + [0.0] * 25)
+    seen = []
+    listener._on_event = seen.append
+    listener.listen()
+    assert isinstance(seen[0], SpeechStart)
+    assert isinstance(seen[-1], UtteranceEnd)
+
+
+def test_the_mic_opens_its_stream_on_the_requested_node(monkeypatch):
+    import os
+
+    from voice.audio import session
+    from voice.config import AudioConfig
+
+    seen = []
+
+    class FakeInput:
+        def __init__(self, **kwargs):
+            seen.append(os.environ.get("PIPEWIRE_NODE"))
+
+    monkeypatch.delenv("PIPEWIRE_NODE", raising=False)
+    monkeypatch.setattr(session.sd, "InputStream", FakeInput)
+    session.MicSource(AudioConfig(), 512, node="voice_ec_source")
+    session.MicSource(AudioConfig(), 512)
+    assert seen == ["voice_ec_source", None]

@@ -32,3 +32,39 @@ def test_show_turn_has_no_marker_for_complete_replies(capsys):
     result = SimpleNamespace(user_text="hi", reply_text="Hello there.", interrupted=False)
     chat.show_turn(result)
     assert "[interrupted]" not in capsys.readouterr().out
+
+
+def test_show_feedback_reviews_only_the_learners_sentences(capsys):
+    from voice.config import LlmConfig
+    from voice.stages.llm import Conversation
+
+    conversation = Conversation()
+    conversation.add_user("I go yesterday")
+    conversation.add_assistant("Oh, you went? Where?")
+    seen = []
+
+    class Fake:
+        def stream(self, messages):
+            seen.append(messages)
+            yield '[{"category": "past tense", "wrong": "I go", "right": "I went"}]'
+
+    chat.show_feedback(conversation, LlmConfig(), create=lambda cfg: Fake())
+    out = capsys.readouterr().out
+    assert "Session feedback" in out
+    assert "Past tense x1" in out
+    assert seen[0] == [{"role": "user", "content": "1. I go yesterday"}]
+
+
+def test_show_feedback_prints_nothing_for_an_empty_session(capsys):
+    from voice.config import LlmConfig
+    from voice.stages.llm import Conversation
+
+    chat.show_feedback(Conversation(), LlmConfig(), create=lambda cfg: None)
+    assert capsys.readouterr().out == ""
+
+
+def test_show_turn_prints_the_timing_detail_when_given(capsys):
+    result = SimpleNamespace(user_text="hi", reply_text="Hello.", interrupted=False)
+    chat.show_turn(result, "(waited 0.2 s)")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:3] == ["You: hi", "Bot: Hello.", "(waited 0.2 s)"]

@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Iterator
 import numpy as np
 import sounddevice as sd
 
+from voice.audio.echo import target_node
 from voice.audio.listener import detect_events
 from voice.audio.segmenter import (
     BackchannelCue,
@@ -25,16 +26,17 @@ QUIET_CHUNKS_ALLOWED = 5
 
 
 class MicSource:
-    def __init__(self, cfg: AudioConfig, chunk_samples: int) -> None:
+    def __init__(self, cfg: AudioConfig, chunk_samples: int, node: str | None = None) -> None:
         self._pending: queue.Queue[np.ndarray] = queue.Queue(maxsize=MAX_QUEUED_CHUNKS)
-        self._stream = sd.InputStream(
-            samplerate=cfg.sample_rate,
-            channels=cfg.channels,
-            dtype="float32",
-            blocksize=chunk_samples,
-            device=cfg.input_device,
-            callback=self._on_audio,
-        )
+        with target_node(node):
+            self._stream = sd.InputStream(
+                samplerate=cfg.sample_rate,
+                channels=cfg.channels,
+                dtype="float32",
+                blocksize=chunk_samples,
+                device=cfg.input_device,
+                callback=self._on_audio,
+            )
 
     def _on_audio(self, indata, frames, time_info, status) -> None:
         if status:
@@ -83,6 +85,7 @@ class Listener:
         hold: Callable[[bool], None] | None = None,
         on_cue: Callable[[BackchannelCue], None] | None = None,
         on_pause: Callable[[PauseDetected | PauseCancelled], None] | None = None,
+        on_event: Callable[[object], None] | None = None,
     ) -> None:
         self._source = source
         self._vad = vad
@@ -96,6 +99,7 @@ class Listener:
         self._hold = hold or (lambda on: None)
         self._on_cue = on_cue
         self._on_pause = on_pause
+        self._on_event = on_event
         self._carried: list[np.ndarray] = []
 
     def _stream(self) -> Iterator[np.ndarray]:
@@ -110,6 +114,8 @@ class Listener:
         self._vad.reset()
         segmenter = self._make_segmenter()
         for event in detect_events(self._stream(), self._vad, segmenter):
+            if self._on_event is not None:
+                self._on_event(event)
             if isinstance(event, UtteranceEnd):
                 return event
             if isinstance(event, BackchannelCue) and self._on_cue is not None:

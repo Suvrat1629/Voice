@@ -5,6 +5,7 @@ import time
 import numpy as np
 import sounddevice as sd
 
+from voice.audio.echo import target_node
 from voice.config import AudioConfig
 
 logger = logging.getLogger(__name__)
@@ -33,9 +34,10 @@ def play(cfg: AudioConfig, samples: np.ndarray, sample_rate: int | None = None) 
 
 
 class Speaker:
-    def __init__(self, cfg: AudioConfig, volume: float = 1.0) -> None:
+    def __init__(self, cfg: AudioConfig, volume: float = 1.0, node: str | None = None) -> None:
         self._cfg = cfg
         self._volume = volume
+        self._node = node
         self._lock = threading.Lock()
         self._current: threading.Event | None = None
         self._held = threading.Event()
@@ -65,14 +67,15 @@ class Speaker:
 
         with self._lock:
             self._current = cancel
-        stream = sd.OutputStream(
-            samplerate=rate,
-            channels=1,
-            dtype="float32",
-            device=self._cfg.output_device,
-            callback=callback,
-            finished_callback=finished.set,
-        )
+        with target_node(self._node):
+            stream = sd.OutputStream(
+                samplerate=rate,
+                channels=1,
+                dtype="float32",
+                device=self._cfg.output_device,
+                callback=callback,
+                finished_callback=finished.set,
+            )
         try:
             stream.start()
             deadline = time.monotonic() + len(data) / rate + 5

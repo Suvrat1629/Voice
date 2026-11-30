@@ -12,6 +12,7 @@ class AudioConfig:
     hello_seconds: float = 3.0
     input_device: int | str | None = None
     output_device: int | str | None = None
+    echo_cancel: bool = False
 
 
 @dataclass(frozen=True)

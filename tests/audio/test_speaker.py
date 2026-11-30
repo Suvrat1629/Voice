@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 
@@ -14,6 +15,7 @@ class FakeOutputStream:
 
     def __init__(self, **kwargs):
         self.kwargs = kwargs
+        self.node_env = os.environ.get("PIPEWIRE_NODE")
         self.callback = kwargs["callback"]
         self.finished_callback = kwargs["finished_callback"]
         self.started = False
@@ -224,3 +226,16 @@ def test_the_next_reply_is_audible_after_an_interruption_while_held():
     speaker.stop()
     speaker.play(np.ones(250, dtype="float32"), 24000)
     assert FakeOutputStream.instances[-1].closed
+
+
+def test_a_speaker_with_a_node_opens_its_stream_on_that_node(monkeypatch):
+    monkeypatch.delenv("PIPEWIRE_NODE", raising=False)
+    Speaker(AudioConfig(output_device="pipewire"), node="voice_ec_sink").play(np.ones(350, dtype="float32"), 24000)
+    assert FakeOutputStream.instances[0].node_env == "voice_ec_sink"
+    assert "PIPEWIRE_NODE" not in os.environ
+
+
+def test_a_speaker_without_a_node_leaves_the_environment_alone(monkeypatch):
+    monkeypatch.delenv("PIPEWIRE_NODE", raising=False)
+    Speaker(AudioConfig(output_device="pipewire")).play(np.ones(350, dtype="float32"), 24000)
+    assert FakeOutputStream.instances[0].node_env is None

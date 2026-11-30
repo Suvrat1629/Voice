@@ -6,21 +6,35 @@ from pathlib import Path
 from voice.agent import TurnResult, VoiceAgent
 from voice.audio.clips import BackchannelClips
 from voice.audio.devices import Speaker
+from voice.audio.echo import EchoCancelError, echo_session
 from voice.config import load_config
 from voice.errors import ConfigError
+from voice.feedback import session_report
 from voice.interruptions import make_interruption_check
 from voice.audio.session import Listener, MicSource
 from voice.audio.wavio import write_wav
 from voice.log import setup_logging
 from voice.pipeline import build_pipeline
+from voice.stages.llm import create_llm
+from voice.ui import StatusLine, status_for, timing_line
 
 logger = logging.getLogger(__name__)
 
 
-def show_turn(result: TurnResult) -> None:
+def show_turn(result: TurnResult, detail: str = "") -> None:
     print(f"You: {result.user_text}")
     suffix = " [interrupted]" if result.interrupted else ""
-    print(f"Bot: {result.reply_text}{suffix}\n")
+    print(f"Bot: {result.reply_text}{suffix}")
+    if detail:
+        print(detail)
+    print()
+
+
+def show_feedback(conversation, llm_cfg, create=create_llm) -> None:
+    sentences = [m["content"] for m in conversation.messages if m["role"] == "user"]
+    report = session_report(llm_cfg, sentences, create)
+    if report:
+        print(f"\nSession feedback\n{report}")
 
 
 def save_utterances(listen, directory: str, sample_rate: int):
@@ -41,6 +55,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Talk to the conversation partner.")
     parser.add_argument("--config", default=None, help="Path to config.toml")
     parser.add_argument("--save-dir", default=None, help="Save each utterance as a WAV here")
+    parser.add_argument("--no-feedback", action="store_true", help="Skip the grammar summary at the end")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -52,14 +67,40 @@ def main(argv: list[str] | None = None) -> None:
     except ConfigError as error:
         raise SystemExit(str(error))
 
+    try:
+        talk(args, cfg, pipeline)
+    except EchoCancelError as error:
+        raise SystemExit(str(error))
+
+
+def talk(args, cfg, pipeline) -> None:
     print("Ready. Speak after this line, press Ctrl+C to stop. Use headphones.\n")
-    with MicSource(cfg.audio, pipeline.vad.chunk_samples) as source:
-        speaker = Speaker(cfg.audio)
+    status = StatusLine()
+
+    def on_event(event) -> None:
+        text = status_for(event)
+        if text:
+            status.set(text)
+
+    def on_turn(result: TurnResult) -> None:
+        status.clear()
+        show_turn(result, timing_line(result))
+        status.set("listening...")
+
+    def play(samples, rate) -> None:
+        status.set("speaking...")
+        speaker.play(samples, rate)
+
+    with echo_session(cfg.audio) as echo, MicSource(
+        cfg.audio, pipeline.vad.chunk_samples, node=echo.source if echo else None
+    ) as source:
+        sink = echo.sink if echo else None
+        speaker = Speaker(cfg.audio, node=sink)
         on_cue = None
         if cfg.backchannel.provider != "none":
             clips = BackchannelClips(
                 pipeline.tts,
-                Speaker(cfg.audio, volume=cfg.backchannel.volume),
+                Speaker(cfg.audio, volume=cfg.backchannel.volume, node=sink),
                 cfg.backchannel.phrases,
             )
             clips.load()
@@ -79,6 +120,7 @@ def main(argv: list[str] | None = None) -> None:
             hold=speaker.hold if cfg.turn.hold_while_checking else None,
             on_cue=on_cue,
             on_pause=speculative.on_pause if speculative else None,
+            on_event=on_event,
         )
         listen = listener.listen
         if args.save_dir:
@@ -88,12 +130,17 @@ def main(argv: list[str] | None = None) -> None:
             stt=speculative or pipeline.stt,
             llm=pipeline.llm,
             tts=pipeline.tts,
-            play=speaker.play,
+            play=play,
             sample_rate=cfg.audio.sample_rate,
             watch=listener.watch_for_interruption,
             stop_playback=speaker.stop,
         )
-        agent.run(on_turn=show_turn)
+        status.set("listening...")
+        agent.run(on_turn=on_turn)
+        status.clear()
+
+    if not args.no_feedback:
+        show_feedback(agent.conversation, cfg.llm)
 
 
 if __name__ == "__main__":
