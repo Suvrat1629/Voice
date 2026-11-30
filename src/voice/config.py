@@ -31,6 +31,10 @@ class TurnConfig:
     max_reaction_ms: int = 2000
     hold_while_checking: bool = True
     speculate_after_ms: int = 300
+    smart_turn_model: str = "models/smart-turn/smart-turn-v3.2-cpu.onnx"
+    smart_turn_threshold: float = 0.9
+    smart_turn_checks_ms: list[int] = field(default_factory=lambda: [200, 400, 600, 800, 1000, 1500])
+    smart_turn_max_silence_ms: int = 2000
 
 
 @dataclass(frozen=True)

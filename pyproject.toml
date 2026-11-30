@@ -15,6 +15,10 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest"]
+ami = ["pyarrow"]
+
+[tool.uv]
+default-groups = ["dev", "ami"]
 
 [project.scripts]
 voice-hello = "voice.cli.hello:main"
@@ -24,6 +28,9 @@ voice-say = "voice.cli.say_demo:main"
 voice-chat = "voice.cli.chat:main"
 voice-replay = "voice.cli.replay:main"
 voice-bench = "voice.cli.bench:main"
+voice-ami-pauses = "voice.cli.ami_pauses:main"
+voice-ami-turn = "voice.cli.ami_turn:main"
+voice-ami-backchannel = "voice.cli.ami_backchannel:main"
 
 [build-system]
 requires = ["hatchling"]
