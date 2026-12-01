@@ -1,4 +1,3 @@
-import os
 import threading
 from types import SimpleNamespace
 
@@ -184,33 +183,100 @@ def test_each_new_session_starts_unmuted():
     assert ("muted", False) in events
 
 
-def test_setup_status_reports_missing_models_and_key(monkeypatch, tmp_path):
-    api, _ = make()
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    monkeypatch.setattr("voice.app.api.models_ready", lambda cfg: False)
-    assert api.setup_status() == {"models": False, "key": False, "key_name": "GROQ_API_KEY"}
-
-
-def test_a_saved_key_is_kept_in_the_env_file_and_replaces_an_older_one(monkeypatch, tmp_path):
-    api, _ = make()
+def make_with_config(tmp_path, monkeypatch, verify=lambda llm, key: None):
+    config = tmp_path / "config.toml"
+    config.write_text("[llm]\nprovider = \"openai-compatible\"\nbase_url = \"https://api.groq.com/openai/v1\"\nmodel = \"m\"\napi_key_env = \"GROQ_API_KEY\"\n")
+    cfg = load_config(None)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GROQ_API_KEY", "")
-    monkeypatch.setattr("voice.app.api.models_ready", lambda cfg: True)
-    (tmp_path / ".env").write_text("OTHER=1\nGROQ_API_KEY=old\n")
-
-    api.save_key("  new-key \n")
-
-    assert (tmp_path / ".env").read_text() == "OTHER=1\nGROQ_API_KEY=new-key\n"
-    assert api.setup_status()["key"] is True
-    assert os.environ["GROQ_API_KEY"] == "new-key"
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setattr("voice.app.api.models_ready", lambda c: True)
+    api = AppApi(cfg, build=lambda c: FakePipeline(), session_cls=FakeSession, config_path=config, verify=verify)
+    return api, config
 
 
-def test_a_blank_key_is_ignored(monkeypatch, tmp_path):
-    api, _ = make()
-    monkeypatch.chdir(tmp_path)
-    api.save_key("   ")
+def test_setup_status_reports_a_missing_key(monkeypatch, tmp_path):
+    api, _ = make_with_config(tmp_path, monkeypatch)
+    assert api.setup_status() == {"models": True, "key": False}
+
+
+def test_the_provider_list_marks_the_current_one_and_saved_keys(monkeypatch, tmp_path):
+    api, _ = make_with_config(tmp_path, monkeypatch)
+    (tmp_path / ".env").write_text("GEMINI_API_KEY=abc\n")
+    options = api.llm_options()
+    assert options["current"] == "groq"
+    saved = {p["id"]: p["key_saved"] for p in options["providers"]}
+    assert saved == {"groq": False, "gemini": True, "ollama": False}
+
+
+def test_a_key_that_checks_out_is_saved_with_the_provider(monkeypatch, tmp_path):
+    seen = []
+    api, config = make_with_config(tmp_path, monkeypatch, verify=lambda llm, key: seen.append((llm.model, key)))
+    (tmp_path / ".env").write_text("OTHER=1\nGEMINI_API_KEY=old\n")
+
+    result = api.use_llm("gemini", "  new-key ")
+
+    assert result == {"ok": True, "error": ""}
+    assert seen == [("gemini-flash-latest", "new-key")]
+    assert (tmp_path / ".env").read_text() == "OTHER=1\nGEMINI_API_KEY=new-key\n"
+    assert 'api_key_env = "GEMINI_API_KEY"' in config.read_text()
+    assert api.llm_options()["current"] == "gemini"
+
+
+def test_a_key_that_fails_the_check_is_not_saved(monkeypatch, tmp_path):
+    api, config = make_with_config(tmp_path, monkeypatch, verify=lambda llm, key: "Groq rejected that key.")
+    before = config.read_text()
+
+    result = api.use_llm("groq", "bad")
+
+    assert result == {"ok": False, "error": "Groq rejected that key."}
     assert not (tmp_path / ".env").exists()
+    assert config.read_text() == before
+    assert api.llm_options()["current"] == "groq"
+
+
+def test_a_blank_key_reuses_the_saved_one_and_a_missing_one_is_refused(monkeypatch, tmp_path):
+    seen = []
+    api, _ = make_with_config(tmp_path, monkeypatch, verify=lambda llm, key: seen.append(key))
+    assert api.use_llm("groq", "  ")["error"] == "Paste your key first."
+    (tmp_path / ".env").write_text("GROQ_API_KEY=saved\n")
+    assert api.use_llm("groq", "")["ok"] is True
+    assert seen == ["saved"]
+
+
+def test_the_local_model_needs_no_key_and_is_checked_without_one(monkeypatch, tmp_path):
+    seen = []
+    api, config = make_with_config(tmp_path, monkeypatch, verify=lambda llm, key: seen.append((llm.provider, key)))
+    assert api.use_llm("ollama")["ok"] is True
+    assert seen == [("ollama", "")]
+    assert 'provider = "ollama"' in config.read_text()
+    assert api.setup_status()["key"] is True
+
+
+def test_the_provider_cannot_change_during_a_conversation(monkeypatch, tmp_path):
+    api, _ = make_with_config(tmp_path, monkeypatch)
+    started = threading.Event()
+    api.attach(lambda kind, data: kind == "turn" and started.set())
+    api.start()
+    assert started.wait(5)
+    assert "Stop the conversation" in api.use_llm("groq", "k")["error"]
+    api.stop()
+    api.wait(5)
+
+
+def test_an_unknown_provider_is_refused(monkeypatch, tmp_path):
+    api, _ = make_with_config(tmp_path, monkeypatch)
+    assert api.use_llm("nope", "k")["ok"] is False
+
+
+def test_changing_the_provider_swaps_the_llm_of_the_loaded_pipeline(monkeypatch, tmp_path):
+    api, _ = make_with_config(tmp_path, monkeypatch)
+    pipeline = FakePipeline()
+    pipeline.llm = None
+    api._pipeline = pipeline
+    monkeypatch.setattr("voice.app.api.create_llm", lambda llm: ("llm", llm.model))
+    api.use_llm("gemini", "k")
+    assert pipeline.llm == ("llm", "gemini-flash-latest")
 
 
 def test_the_model_download_reports_progress_and_the_result(monkeypatch):

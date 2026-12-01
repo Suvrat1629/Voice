@@ -117,6 +117,11 @@
   #setup p { margin: 0; font-size: 13px; color: var(--muted); }
   #setup input { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
   #setup-progress { font-size: 13px; min-height: 1.2em; }
+  #setup label { font-size: 13px; color: var(--muted); }
+  #setup select { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  #setup .row { display: flex; gap: 10px; }
+  button.quiet { background: none; color: var(--muted); min-width: 0; padding: 4px 8px; font-size: 12px; font-weight: 400; text-decoration: underline; }
+  #setup .row button.quiet { font-size: 14px; padding: 12px 18px; }
   .controls { display: flex; align-items: center; gap: 12px; }
   #mic {
     min-width: 0;
@@ -144,11 +149,16 @@
 
   <main id="log" aria-live="polite">
     <section id="setup" hidden>
-      <h2>First-time setup</h2>
-      <p id="setup-key-help">Paste your free <span id="key-name"></span> key. Create one at console.groq.com. It is saved only on this computer.</p>
-      <input id="setup-key" type="password" placeholder="API key" autocomplete="off">
+      <h2 id="setup-title">First-time setup</h2>
+      <label for="setup-provider">AI provider</label>
+      <select id="setup-provider"></select>
+      <p id="setup-key-help"></p>
+      <input id="setup-key" type="password" autocomplete="off">
       <p id="setup-models-help">The speech models (about 450 MB) will be downloaded once.</p>
-      <button id="setup-go" type="button">Continue</button>
+      <div class="row">
+        <button id="setup-go" type="button">Continue</button>
+        <button id="setup-cancel" type="button" class="quiet" hidden>Cancel</button>
+      </div>
       <div id="setup-progress" aria-live="polite"></div>
     </section>
     <div class="empty" id="empty">
@@ -169,7 +179,7 @@
       </button>
       <button id="toggle" type="button">Start</button>
     </div>
-    <div class="hint" id="hint">Use headphones so the bot does not hear itself.</div>
+    <div class="hint"><span id="hint">Use headphones so the bot does not hear itself.</span> <button id="open-settings" type="button" class="quiet">AI provider</button></div>
   </footer>
 
 <script>
@@ -203,6 +213,7 @@
     toggle.textContent = next === "running" ? "Stop" : next === "idle" ? "Start" : "Please wait";
     toggle.disabled = next === "loading" || next === "reviewing";
     mic.hidden = next !== "running";
+    openSettings.disabled = next !== "idle";
     if (next === "idle") status.textContent = "";
   }
 
@@ -234,38 +245,66 @@
 
   const setup = document.getElementById("setup");
   const setupGo = document.getElementById("setup-go");
+  const setupCancel = document.getElementById("setup-cancel");
   const setupKey = document.getElementById("setup-key");
   const setupProgress = document.getElementById("setup-progress");
-  let needs = { models: false, key: false };
+  const providerSelect = document.getElementById("setup-provider");
+  const openSettings = document.getElementById("open-settings");
+  let providers = [];
+  let needsModels = false;
 
-  function showSetup(status) {
-    needs = { models: !status.models, key: !status.key };
-    document.getElementById("key-name").textContent = status.key_name;
-    document.getElementById("setup-key-help").hidden = !needs.key;
-    setupKey.hidden = !needs.key;
-    document.getElementById("setup-models-help").hidden = !needs.models;
-    setup.hidden = !(needs.models || needs.key);
-    toggle.disabled = !setup.hidden;
+  function renderProvider() {
+    const provider = providers.find((p) => p.id === providerSelect.value);
+    setupKey.hidden = !provider || !provider.needs_key;
+    document.getElementById("setup-key-help").textContent = provider ? provider.help : "";
+    setupKey.placeholder = provider && provider.key_saved ? "Leave blank to keep your saved key" : "API key";
   }
 
-  function finishSetup() {
+  async function openSetup(asSettings) {
+    const api = window.pywebview.api;
+    const [status, options] = await Promise.all([api.setup_status(), api.llm_options()]);
+    providers = options.providers;
+    providerSelect.replaceChildren(...providers.map((p) => new Option(p.name, p.id)));
+    providerSelect.value = options.current || "";
+    if (!options.current) providerSelect.selectedIndex = -1;
+    renderProvider();
+    needsModels = !asSettings && !status.models;
+    document.getElementById("setup-title").textContent = asSettings ? "AI provider" : "First-time setup";
+    document.getElementById("setup-models-help").hidden = !needsModels;
+    setupGo.textContent = asSettings ? "Save" : "Continue";
+    setupCancel.hidden = !asSettings;
+    setupProgress.textContent = "";
+    setupKey.value = "";
+    setup.hidden = false;
+    if (!asSettings) toggle.disabled = true;
+  }
+
+  function closeSetup() {
     setup.hidden = true;
     toggle.disabled = false;
   }
 
+  providerSelect.addEventListener("change", renderProvider);
+  setupCancel.addEventListener("click", closeSetup);
+  openSettings.addEventListener("click", () => window.pywebview && openSetup(true));
+
   setupGo.addEventListener("click", async () => {
     const api = window.pywebview.api;
-    if (needs.key) {
-      if (!setupKey.value.trim()) { setupProgress.textContent = "Paste your key first."; return; }
-      await api.save_key(setupKey.value);
-      needs.key = false;
+    setupGo.disabled = true;
+    setupProgress.textContent = "Checking with the provider...";
+    const result = await api.use_llm(providerSelect.value, setupKey.value);
+    if (!result.ok) {
+      setupProgress.textContent = result.error;
+      setupGo.disabled = false;
+      return;
     }
-    if (needs.models) {
-      setupGo.disabled = true;
+    setupKey.value = "";
+    if (needsModels) {
       setupProgress.textContent = "Starting download...";
       api.download_models();
     } else {
-      finishSetup();
+      setupGo.disabled = false;
+      closeSetup();
     }
   });
 
@@ -274,7 +313,7 @@
     if (kind === "setup") setupProgress.textContent = data;
     else if (kind === "setup_done") {
       setupGo.disabled = false;
-      if (data) finishSetup();
+      if (data) closeSetup();
       else setupProgress.textContent = "A download failed. Check your internet connection and press Continue to try again.";
     }
     if (kind === "state") setState(data);
@@ -288,7 +327,8 @@
   window.addEventListener("pywebviewready", async () => {
     const settings = await window.pywebview.api.settings();
     document.getElementById("hint").hidden = Boolean(settings.echo_cancel);
-    showSetup(await window.pywebview.api.setup_status());
+    const status = await window.pywebview.api.setup_status();
+    if (!status.models || !status.key) openSetup(false);
   });
 
   mic.addEventListener("click", () => {

@@ -4,10 +4,11 @@ import json
 import os
 import sys
 from importlib import resources
+from pathlib import Path
 
 from voice.app.api import AppApi
 from voice.app.home import enter_user_home, user_home
-from voice.config import load_config
+from voice.config import DEFAULT_CONFIG_PATH, load_config
 from voice.log import setup_logging
 
 TITLE = "Language Practice"
@@ -55,7 +56,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.echo_cancel:
         cfg = dataclasses.replace(cfg, audio=dataclasses.replace(cfg.audio, echo_cancel=True))
     setup_logging(cfg.logging)
-    api = AppApi(cfg)
+    api = AppApi(cfg, config_path=Path(args.config) if args.config else DEFAULT_CONFIG_PATH)
     window = webview.create_window(TITLE, page_url(), js_api=api, width=520, height=760, min_size=(380, 520))
     api.attach(make_emit(window))
     window.events.closing += lambda: api.stop()

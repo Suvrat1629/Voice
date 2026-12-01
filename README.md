@@ -25,7 +25,7 @@ Each stage sits behind a small interface and is chosen in `config.toml`. The rep
 
 ## Install without Python
 
-Download the file for your system from the [Installers page](https://github.com/Suvrat1629/Voice/releases/tag/latest) (about 400 MB each) and unpack it: `LanguagePractice-linux.tar.gz`, `LanguagePractice-macos.zip` or `LanguagePractice-windows.zip`. On first launch the app asks for a free Groq key and downloads its models (about 450 MB), keeping everything in your user data folder. The macOS app is not signed, so right-click it and choose Open the first time; Windows shows a SmartScreen warning, so choose More info, then Run anyway. The files are built by the **Build installers** workflow (Actions tab, Run workflow).
+Download the file for your system from the [Installers page](https://github.com/Suvrat1629/Voice/releases/tag/latest) (about 400 MB each) and unpack it: `LanguagePractice-linux.tar.gz`, `LanguagePractice-macos.zip` or `LanguagePractice-windows.zip`. On first launch the app asks you to choose an AI provider (Groq or Google Gemini with a free key, or a local Ollama model), checks the key before saving it, and downloads its models (about 450 MB). The **AI provider** link at the bottom of the window changes the provider or key later. The macOS app is not signed, so right-click it and choose Open the first time; Windows shows a SmartScreen warning, so choose More info, then Run anyway. The files are built by the **Build installers** workflow (Actions tab, Run workflow).
 
 ## Setup from source
 
@@ -91,7 +91,9 @@ Wait for "Ready", then speak. Press Ctrl+C to stop; the bot then prints the same
 
 ### Settings worth knowing
 
-All in `config.toml`:
+The installed app keeps its `config.toml`, models, logs and API key (in `.env`) in your user data folder: `~/.local/share/LanguagePractice` on Linux, `~/Library/Application Support/LanguagePractice` on macOS and `%APPDATA%\LanguagePractice` on Windows. Edit the file there and restart the app. When running from source it is the `config.toml` in the repository. The provider and key can also be changed in the window.
+
+The settings, all in `config.toml`:
 
 - `[turn] provider`: `"silence"` (default) or `"smart-turn"`. `end_silence_ms` sets the silence wait.
 - `[backchannel] provider`: `"pause"` (default) plays a short "hmm" or "yeah" in pauses, `"none"` turns it off.
