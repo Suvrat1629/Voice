@@ -1,6 +1,6 @@
 # Language Practice Voice Agent
 
-A spoken conversation partner for people learning English. You talk to it, it listens, says "mm-hmm" now and then, works out when you have finished, and answers in a natural way that quietly uses the corrected form of any mistake you made. When you stop, it lists the mistakes you made. It runs on your own computer, in a small window or in the terminal.
+A spoken conversation partner for people learning English. You talk to it, it listens, says "hmm" or "yeah" now and then, works out when you have finished, and answers in a natural way that quietly uses the corrected form of any mistake you made. When you stop, it lists the mistakes you made. It runs on your own computer, in a small window or in the terminal.
 
 This is also a study of turn-taking: the end-of-turn rule and the backchannel rule were measured against how people behave in real meeting recordings (the AMI corpus). The results are in [docs/benchmarks.md](docs/benchmarks.md).
 
@@ -10,7 +10,7 @@ This is also a study of turn-taking: the end-of-turn rule and the backchannel ru
 Microphone -> voice activity detection -> speech-to-text -> LLM -> text-to-speech -> speaker
                      |
                      +-> end-of-turn rule (silence wait or Smart Turn)
-                     +-> backchannel rule ("mm-hmm" during short pauses)
+                     +-> backchannel rule ("hmm" during short pauses)
 ```
 
 | Stage | What it uses |
@@ -90,7 +90,7 @@ Wait for "Ready", then speak. Press Ctrl+C to stop; the bot then prints the same
 All in `config.toml`:
 
 - `[turn] provider`: `"silence"` (default) or `"smart-turn"`. `end_silence_ms` sets the silence wait.
-- `[backchannel] provider`: `"pause"` (default) plays "mm-hmm" in short pauses, `"none"` turns it off.
+- `[backchannel] provider`: `"pause"` (default) plays a short "hmm" or "yeah" in pauses, `"none"` turns it off.
 - `[audio] echo_cancel`: set to `true` so the bot does not hear itself through laptop speakers. It runs inside the app (a WebRTC echo canceller, no system setup) and is meant for Linux, macOS and Windows. Off by default; without it, use headphones.
 - `[llm] provider`: `"openai-compatible"` (Groq by default) or `"ollama"`.
 
@@ -111,7 +111,7 @@ Full tables, method and caveats are in [docs/benchmarks.md](docs/benchmarks.md).
 - The author's test recordings are one speaker with a quiet microphone.
 - Echo cancellation was measured on Linux only, on recordings and a synthetic echo. It has not been tried live on macOS or Windows, and its effect on your voice when you talk over the bot was checked on one recorded phrase only.
 - The window is basic. macOS and Windows have not been tried, and the microphone and speaker defaults there are untested.
-- The backchannel rule sometimes plays "mm-hmm" right before an answer. Whether that sounds natural has not been tested with other people.
+- The backchannel rule sometimes plays "hmm" right before an answer. Whether that sounds natural has not been tested with other people.
 
 ## Tests
 

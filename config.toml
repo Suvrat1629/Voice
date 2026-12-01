@@ -27,7 +27,7 @@ min_speech_ms = 2500
 min_gap_s = 8.0
 falling_ratio = 0.5
 volume = 0.6
-phrases = ["Mm-hmm.", "Yeah.", "Right.", "I see."]
+phrases = ["Hmm.", "Yeah.", "Right.", "I see."]
 
 [stt]
 provider = "faster-whisper"

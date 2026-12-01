@@ -55,7 +55,7 @@ def test_events_map_to_short_status_texts():
     assert status_for(SpeechStart()) == "hearing you..."
     assert status_for(PauseCancelled()) == "hearing you..."
     assert status_for(PauseDetected(audio=audio, silence_ms=320)) == "pause 0.3 s..."
-    assert status_for(BackchannelCue(silence_ms=320)) == "mm-hmm"
+    assert status_for(BackchannelCue(silence_ms=320)) == "hmm"
     assert status_for(UtteranceEnd(audio=audio, speech_ms=1000)) == "thinking..."
     assert status_for(object()) is None
 

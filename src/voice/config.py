@@ -47,7 +47,7 @@ class BackchannelConfig:
     min_gap_s: float = 8.0
     falling_ratio: float = 0.5
     volume: float = 0.6
-    phrases: list[str] = field(default_factory=lambda: ["Mm-hmm.", "Yeah.", "Right.", "I see."])
+    phrases: list[str] = field(default_factory=lambda: ["Hmm.", "Yeah.", "Right.", "I see."])
 
 
 @dataclass(frozen=True)

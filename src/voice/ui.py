@@ -38,7 +38,7 @@ def status_for(event: object) -> str | None:
     if isinstance(event, PauseDetected):
         return f"pause {event.silence_ms / 1000:.1f} s..."
     if isinstance(event, BackchannelCue):
-        return "mm-hmm"
+        return "hmm"
     if isinstance(event, UtteranceEnd):
         return "thinking..."
     return None

@@ -147,7 +147,7 @@ def test_backchannel_settings_have_defaults_and_can_be_changed(tmp_path):
     assert cfg.backchannel.provider == "none"
     assert cfg.backchannel.min_pause_ms == 300
     assert cfg.backchannel.max_pause_ms == 600
-    assert "Mm-hmm." in cfg.backchannel.phrases
+    assert "Hmm." in cfg.backchannel.phrases
     cfg = load_config(write(tmp_path, '[backchannel]\nmin_gap_s = 3.5\nphrases = ["Yeah."]\n'))
     assert cfg.backchannel.min_gap_s == 3.5
     assert cfg.backchannel.phrases == ["Yeah."]
