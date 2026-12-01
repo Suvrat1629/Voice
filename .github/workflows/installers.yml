@@ -13,7 +13,7 @@ jobs:
         include:
           - os: ubuntu-22.04
             name: linux
-          - os: macos-14
+          - os: macos-15
             name: macos
           - os: windows-2022
             name: windows
