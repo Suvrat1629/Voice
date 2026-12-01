@@ -25,7 +25,7 @@ Each stage sits behind a small interface and is chosen in `config.toml`. The rep
 
 ## Install without Python
 
-The **Build installers** workflow (Actions tab, Run workflow) builds the app for Linux, macOS and Windows. Download the file for your system from the finished run and unpack it. On first launch the app asks for a Groq key and downloads its models (about 450 MB), keeping everything in your user data folder. The macOS app is not signed, so right-click it and choose Open the first time; Windows shows a SmartScreen warning, so choose More info, then Run anyway.
+Download the file for your system from the [Installers page](https://github.com/Suvrat1629/Voice/releases/tag/latest) (about 400 MB each) and unpack it: `LanguagePractice-linux.tar.gz`, `LanguagePractice-macos.zip` or `LanguagePractice-windows.zip`. On first launch the app asks for a free Groq key and downloads its models (about 450 MB), keeping everything in your user data folder. The macOS app is not signed, so right-click it and choose Open the first time; Windows shows a SmartScreen warning, so choose More info, then Run anyway. The files are built by the **Build installers** workflow (Actions tab, Run workflow).
 
 ## Setup from source
 
