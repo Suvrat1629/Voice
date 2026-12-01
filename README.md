@@ -29,7 +29,7 @@ Download the file for your system from the [Installers page](https://github.com/
 
 ## Setup from source
 
-Developed and tested on Linux with PipeWire. macOS and Windows are meant to work but have not been tried yet. You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). Headphones are recommended unless you turn on echo cancellation (see below).
+Developed and tested on Linux with PipeWire. macOS and Windows are meant to work but have not been tried yet. You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```
 git clone https://github.com/Suvrat1629/Voice.git
@@ -95,7 +95,7 @@ All in `config.toml`:
 
 - `[turn] provider`: `"silence"` (default) or `"smart-turn"`. `end_silence_ms` sets the silence wait.
 - `[backchannel] provider`: `"pause"` (default) plays a short "hmm" or "yeah" in pauses, `"none"` turns it off.
-- `[audio] echo_cancel`: set to `true` so the bot does not hear itself through laptop speakers. It runs inside the app (a WebRTC echo canceller, no system setup) and is meant for Linux, macOS and Windows. Off by default; without it, use headphones.
+- `[audio] echo_cancel`: on by default, so the bot does not hear itself through laptop speakers. It runs inside the app (a WebRTC echo canceller, no system setup) and is meant for Linux, macOS and Windows. Set it to `false` if you use headphones and want to skip the processing.
 - `[llm] provider`: `"openai-compatible"` (Groq by default) or `"ollama"`.
 
 ## Results in short

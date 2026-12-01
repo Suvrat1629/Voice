@@ -2,7 +2,7 @@
 sample_rate = 16000
 channels = 1
 hello_seconds = 3.0
-echo_cancel = false
+echo_cancel = true
 
 [vad]
 provider = "silero"

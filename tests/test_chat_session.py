@@ -164,7 +164,7 @@ def test_muting_a_session_is_picked_up_by_its_source(parts):
     assert not session._muted.is_set()
 
 
-def test_echo_cancellation_is_off_unless_the_config_asks_for_it(parts):
+def test_echo_cancellation_can_be_turned_off_in_the_config(parts):
     cfg, pipeline, log = parts
     session = ChatSession(cfg, pipeline)
     session.stop()
