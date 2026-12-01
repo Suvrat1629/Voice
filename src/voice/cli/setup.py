@@ -37,6 +37,24 @@ def fetch_piper(target: Path) -> None:
     download_voice(PIPER_VOICE, target.parent)
 
 
+def whisper_cached(model: str) -> bool:
+    from faster_whisper.utils import download_model
+
+    try:
+        download_model(model, local_files_only=True)
+    except Exception:
+        return False
+    return True
+
+
+def models_ready(cfg: Config, with_smart_turn: bool = True) -> bool:
+    for name, target, _ in plan(cfg, with_smart_turn, False):
+        present = whisper_cached(cfg.stt.model) if target is None else target.exists()
+        if not present:
+            return False
+    return True
+
+
 def plan(cfg: Config, with_smart_turn: bool, with_piper: bool) -> list[tuple[str, Path | None, Callable[[], None]]]:
     kokoro_model, kokoro_voices = Path(cfg.tts.kokoro_model_path), Path(cfg.tts.kokoro_voices_path)
     steps = [

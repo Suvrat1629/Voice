@@ -111,6 +111,12 @@
   button:disabled { opacity: .55; cursor: default; filter: none; }
   body[data-state="running"] button { background: var(--stop); color: #fff; }
   .hint { font-size: 12px; color: var(--muted); }
+  #setup { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  #setup[hidden] { display: none; }
+  #setup h2 { margin: 0; font-size: 16px; }
+  #setup p { margin: 0; font-size: 13px; color: var(--muted); }
+  #setup input { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  #setup-progress { font-size: 13px; min-height: 1.2em; }
   .controls { display: flex; align-items: center; gap: 12px; }
   #mic {
     min-width: 0;
@@ -137,6 +143,14 @@
   </header>
 
   <main id="log" aria-live="polite">
+    <section id="setup" hidden>
+      <h2>First-time setup</h2>
+      <p id="setup-key-help">Paste your free <span id="key-name"></span> key. Create one at console.groq.com. It is saved only on this computer.</p>
+      <input id="setup-key" type="password" placeholder="API key" autocomplete="off">
+      <p id="setup-models-help">The speech models (about 450 MB) will be downloaded once.</p>
+      <button id="setup-go" type="button">Continue</button>
+      <div id="setup-progress" aria-live="polite"></div>
+    </section>
     <div class="empty" id="empty">
       <strong>Say something in English</strong>
       Press Start and talk. The bot answers, and when you stop it lists the mistakes it noticed.
@@ -218,8 +232,51 @@
     add(card);
   }
 
+  const setup = document.getElementById("setup");
+  const setupGo = document.getElementById("setup-go");
+  const setupKey = document.getElementById("setup-key");
+  const setupProgress = document.getElementById("setup-progress");
+  let needs = { models: false, key: false };
+
+  function showSetup(status) {
+    needs = { models: !status.models, key: !status.key };
+    document.getElementById("key-name").textContent = status.key_name;
+    document.getElementById("setup-key-help").hidden = !needs.key;
+    setupKey.hidden = !needs.key;
+    document.getElementById("setup-models-help").hidden = !needs.models;
+    setup.hidden = !(needs.models || needs.key);
+    toggle.disabled = !setup.hidden;
+  }
+
+  function finishSetup() {
+    setup.hidden = true;
+    toggle.disabled = false;
+  }
+
+  setupGo.addEventListener("click", async () => {
+    const api = window.pywebview.api;
+    if (needs.key) {
+      if (!setupKey.value.trim()) { setupProgress.textContent = "Paste your key first."; return; }
+      await api.save_key(setupKey.value);
+      needs.key = false;
+    }
+    if (needs.models) {
+      setupGo.disabled = true;
+      setupProgress.textContent = "Starting download...";
+      api.download_models();
+    } else {
+      finishSetup();
+    }
+  });
+
   window.onEvent = function (event) {
     const { kind, data } = event;
+    if (kind === "setup") setupProgress.textContent = data;
+    else if (kind === "setup_done") {
+      setupGo.disabled = false;
+      if (data) finishSetup();
+      else setupProgress.textContent = "A download failed. Check your internet connection and press Continue to try again.";
+    }
     if (kind === "state") setState(data);
     else if (kind === "status") { if (!muted) status.textContent = data; }
     else if (kind === "muted") setMuted(data);
@@ -231,6 +288,7 @@
   window.addEventListener("pywebviewready", async () => {
     const settings = await window.pywebview.api.settings();
     document.getElementById("hint").hidden = Boolean(settings.echo_cancel);
+    showSetup(await window.pywebview.api.setup_status());
   });
 
   mic.addEventListener("click", () => {

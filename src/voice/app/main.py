@@ -6,6 +6,7 @@ import sys
 from importlib import resources
 
 from voice.app.api import AppApi
+from voice.app.home import enter_user_home, user_home
 from voice.config import load_config
 from voice.log import setup_logging
 
@@ -48,6 +49,8 @@ def main(argv: list[str] | None = None) -> None:
     except ImportError:
         raise SystemExit("The window needs pywebview. Install it with: uv sync --group app")
 
+    if getattr(sys, "frozen", False) and args.config is None:
+        args.config = enter_user_home(user_home())
     cfg = load_config(args.config)
     if args.echo_cancel:
         cfg = dataclasses.replace(cfg, audio=dataclasses.replace(cfg.audio, echo_cancel=True))

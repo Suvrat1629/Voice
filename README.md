@@ -23,9 +23,13 @@ Microphone -> voice activity detection -> speech-to-text -> LLM -> text-to-speec
 
 Each stage sits behind a small interface and is chosen in `config.toml`. The reply is spoken sentence by sentence while the LLM is still writing. You can interrupt it: it stops, and only the part you heard stays in the conversation history. Coughs and short reactions such as "yeah" do not stop it.
 
-## Setup
+## Install without Python
 
-Developed and tested on Linux with PipeWire. macOS and Windows are meant to work but have not been tried yet, and there are no installers yet: it runs from source. You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). Headphones are recommended unless you turn on echo cancellation (see below).
+The **Build installers** workflow (Actions tab, Run workflow) builds the app for Linux, macOS and Windows. Download the file for your system from the finished run and unpack it. On first launch the app asks for a Groq key and downloads its models (about 450 MB), keeping everything in your user data folder. The macOS app is not signed, so right-click it and choose Open the first time; Windows shows a SmartScreen warning, so choose More info, then Run anyway.
+
+## Setup from source
+
+Developed and tested on Linux with PipeWire. macOS and Windows are meant to work but have not been tried yet. You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). Headphones are recommended unless you turn on echo cancellation (see below).
 
 ```
 git clone https://github.com/Suvrat1629/Voice.git

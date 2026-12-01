@@ -9,3 +9,6 @@ models/
 results/
 recordings/
 data/
+
+dist/
+build/

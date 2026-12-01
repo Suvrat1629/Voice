@@ -1,10 +1,13 @@
 import logging
+import os
 import threading
+from pathlib import Path
 from collections.abc import Callable
 
 from voice.agent import TurnResult
 from voice.audio.aec import EchoCancelError
 from voice.chat_session import ChatSession
+from voice.cli.setup import models_ready, run as download_models
 from voice.config import Config
 from voice.errors import ConfigError
 from voice.feedback import session_report
@@ -39,6 +42,39 @@ class AppApi:
 
     def settings(self) -> dict:
         return {"echo_cancel": self._cfg.audio.echo_cancel}
+
+    def setup_status(self) -> dict:
+        key_env = self._cfg.llm.api_key_env
+        return {
+            "models": models_ready(self._cfg),
+            "key": not key_env or bool(os.environ.get(key_env)) or self._key_in_file(key_env),
+            "key_name": key_env,
+        }
+
+    def save_key(self, key: str) -> None:
+        key = (key or "").strip()
+        if not key:
+            return
+        name = self._cfg.llm.api_key_env
+        os.environ[name] = key
+        env_file = Path(".env")
+        lines = env_file.read_text().splitlines() if env_file.exists() else []
+        lines = [line for line in lines if not line.startswith(f"{name}=")]
+        env_file.write_text("\n".join([*lines, f"{name}={key}"]) + "\n")
+
+    def download_models(self) -> None:
+        threading.Thread(target=self._download, daemon=True).start()
+
+    def _download(self) -> None:
+        failed = download_models(self._cfg, True, False, out=lambda text: self._emit("setup", text))
+        self._emit("setup_done", failed == 0)
+
+    @staticmethod
+    def _key_in_file(name: str) -> bool:
+        env_file = Path(".env")
+        return env_file.exists() and any(
+            line.startswith(f"{name}=") and line.split("=", 1)[1].strip() for line in env_file.read_text().splitlines()
+        )
 
     def start(self) -> None:
         with self._lock:

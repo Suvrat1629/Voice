@@ -1,3 +1,4 @@
+import os
 import threading
 from types import SimpleNamespace
 
@@ -181,3 +182,48 @@ def test_each_new_session_starts_unmuted():
     api.attach(lambda kind, data: (events.append((kind, data)), kind == "turn" and seen.set()))
     run_until_stopped(api, seen)
     assert ("muted", False) in events
+
+
+def test_setup_status_reports_missing_models_and_key(monkeypatch, tmp_path):
+    api, _ = make()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr("voice.app.api.models_ready", lambda cfg: False)
+    assert api.setup_status() == {"models": False, "key": False, "key_name": "GROQ_API_KEY"}
+
+
+def test_a_saved_key_is_kept_in_the_env_file_and_replaces_an_older_one(monkeypatch, tmp_path):
+    api, _ = make()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setattr("voice.app.api.models_ready", lambda cfg: True)
+    (tmp_path / ".env").write_text("OTHER=1\nGROQ_API_KEY=old\n")
+
+    api.save_key("  new-key \n")
+
+    assert (tmp_path / ".env").read_text() == "OTHER=1\nGROQ_API_KEY=new-key\n"
+    assert api.setup_status()["key"] is True
+    assert os.environ["GROQ_API_KEY"] == "new-key"
+
+
+def test_a_blank_key_is_ignored(monkeypatch, tmp_path):
+    api, _ = make()
+    monkeypatch.chdir(tmp_path)
+    api.save_key("   ")
+    assert not (tmp_path / ".env").exists()
+
+
+def test_the_model_download_reports_progress_and_the_result(monkeypatch):
+    def fake_run(cfg, smart_turn, piper, out):
+        out("Kokoro voice model: downloading...")
+        return 0
+
+    monkeypatch.setattr("voice.app.api.download_models", fake_run)
+    done = threading.Event()
+    api, events = make()
+    api.attach(lambda kind, data: (events.append((kind, data)), kind == "setup_done" and done.set()))
+
+    api.download_models()
+
+    assert done.wait(5)
+    assert events == [("setup", "Kokoro voice model: downloading..."), ("setup_done", True)]
