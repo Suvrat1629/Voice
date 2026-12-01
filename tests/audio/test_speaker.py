@@ -1,4 +1,3 @@
-import os
 import threading
 import time
 
@@ -15,7 +14,6 @@ class FakeOutputStream:
 
     def __init__(self, **kwargs):
         self.kwargs = kwargs
-        self.node_env = os.environ.get("PIPEWIRE_NODE")
         self.callback = kwargs["callback"]
         self.finished_callback = kwargs["finished_callback"]
         self.started = False
@@ -30,7 +28,7 @@ class FakeOutputStream:
     def _drive(self):
         frames = 100
         while not self.closed:
-            outdata = np.full((frames, 1), 7.0, dtype="float32")
+            outdata = np.full((frames, self.kwargs.get("channels", 1)), 7.0, dtype="float32")
             try:
                 self.callback(outdata, frames, None, None)
             except devices.sd.CallbackStop:
@@ -104,7 +102,10 @@ def test_stop_ends_playback_early():
     long_audio = np.ones(10_000_000, dtype="float32")
     worker = threading.Thread(target=speaker.play, args=(long_audio, 24000))
     worker.start()
-    time.sleep(0.05)
+    deadline = time.monotonic() + 2
+    while not (FakeOutputStream.instances and FakeOutputStream.instances[0].started):
+        assert time.monotonic() < deadline
+        time.sleep(0.005)
     speaker.stop()
     worker.join(2)
     assert not worker.is_alive()
@@ -228,14 +229,24 @@ def test_the_next_reply_is_audible_after_an_interruption_while_held():
     assert FakeOutputStream.instances[-1].closed
 
 
-def test_a_speaker_with_a_node_opens_its_stream_on_that_node(monkeypatch):
-    monkeypatch.delenv("PIPEWIRE_NODE", raising=False)
-    Speaker(AudioConfig(output_device="pipewire"), node="voice_ec_sink").play(np.ones(350, dtype="float32"), 24000)
-    assert FakeOutputStream.instances[0].node_env == "voice_ec_sink"
-    assert "PIPEWIRE_NODE" not in os.environ
+def test_the_speaker_hands_each_block_it_plays_to_the_reference():
+    blocks = []
+    speaker = Speaker(AudioConfig(), reference=lambda block, rate: blocks.append((block, rate)))
+    speaker.play(np.full(350, 0.5, dtype="float32"), 24000)
+    assert blocks and all(rate == 24000 for _, rate in blocks)
+    assert blocks[0][0].ndim == 1 and blocks[0][0][0] == 0.5
+    assert sum(len(b) for b, _ in blocks) >= 350
 
 
-def test_a_speaker_without_a_node_leaves_the_environment_alone(monkeypatch):
-    monkeypatch.delenv("PIPEWIRE_NODE", raising=False)
-    Speaker(AudioConfig(output_device="pipewire")).play(np.ones(350, dtype="float32"), 24000)
-    assert FakeOutputStream.instances[0].node_env is None
+def test_a_held_speaker_reports_silence_as_the_reference():
+    blocks = []
+    speaker = Speaker(AudioConfig(), reference=lambda block, rate: blocks.append(block))
+    speaker.hold(True)
+    worker = threading.Thread(target=speaker.play, args=(np.ones(10_000_000, dtype="float32"), 24000))
+    worker.start()
+    deadline = time.monotonic() + 2
+    while len(blocks) < 3 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    speaker.stop()
+    worker.join(2)
+    assert len(blocks) >= 3 and not any(b.any() for b in blocks)

@@ -2,13 +2,14 @@ import logging
 import queue
 import threading
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 import numpy as np
 import sounddevice as sd
 
-from voice.audio.echo import target_node
 from voice.audio.listener import detect_events
+from voice.audio.routing import choose_device
 from voice.audio.segmenter import (
     BackchannelCue,
     PauseCancelled,
@@ -23,26 +24,30 @@ logger = logging.getLogger(__name__)
 
 MAX_QUEUED_CHUNKS = 1000
 QUIET_CHUNKS_ALLOWED = 5
+POLL_S = 0.5
 
 
 class MicSource:
-    def __init__(self, cfg: AudioConfig, chunk_samples: int, node: str | None = None) -> None:
+    def __init__(self, cfg: AudioConfig, chunk_samples: int, processor=None) -> None:
+        self._processor = processor
         self._pending: queue.Queue[np.ndarray] = queue.Queue(maxsize=MAX_QUEUED_CHUNKS)
-        with target_node(node):
-            self._stream = sd.InputStream(
-                samplerate=cfg.sample_rate,
-                channels=cfg.channels,
-                dtype="float32",
-                blocksize=chunk_samples,
-                device=cfg.input_device,
-                callback=self._on_audio,
-            )
+        self._stream = sd.InputStream(
+            samplerate=cfg.sample_rate,
+            channels=cfg.channels,
+            dtype="float32",
+            blocksize=chunk_samples,
+            device=choose_device(cfg.input_device, "input"),
+            callback=self._on_audio,
+        )
 
     def _on_audio(self, indata, frames, time_info, status) -> None:
         if status:
             logger.warning("Audio input status: %s", status)
+        chunk = indata[:, 0].copy()
+        if self._processor is not None:
+            chunk = self._processor.process(chunk)
         try:
-            self._pending.put_nowait(indata[:, 0].copy())
+            self._pending.put_nowait(chunk)
         except queue.Full:
             logger.warning("Audio queue full, dropping a chunk")
 
@@ -61,15 +66,16 @@ class MicSource:
             return None
 
 
-class ChunkSource:
-    def __init__(self, chunks: Iterable[np.ndarray]) -> None:
-        self._chunks: Iterator[np.ndarray] = iter(chunks)
+@contextmanager
+def mic_chunks(cfg: AudioConfig, chunk_samples: int) -> Iterator[Iterator[np.ndarray]]:
+    def generate() -> Iterator[np.ndarray]:
+        while True:
+            chunk = source.get(POLL_S)
+            if chunk is not None:
+                yield chunk
 
-    def get(self, timeout: float | None = None) -> np.ndarray | None:
-        try:
-            return next(self._chunks)
-        except StopIteration:
-            raise InputExhausted from None
+    with MicSource(cfg, chunk_samples) as source:
+        yield generate()
 
 
 class Listener:

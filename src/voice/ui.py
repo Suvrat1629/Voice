@@ -44,8 +44,12 @@ def status_for(event: object) -> str | None:
     return None
 
 
-def timing_line(result) -> str:
+def timing_text(result) -> str:
     parts = [f"turn ended after {result.turn_wait_ms / 1000:.2f} s of silence"]
     if result.first_audio_s is not None:
         parts.append(f"first sound {result.first_audio_s:.2f} s later")
-    return f"{DIM}({', '.join(parts)}){RESET}"
+    return f"({', '.join(parts)})"
+
+
+def timing_line(result) -> str:
+    return f"{DIM}{timing_text(result)}{RESET}"

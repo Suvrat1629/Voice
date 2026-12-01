@@ -8,7 +8,7 @@ from voice.audio.segmenter import (
     SpeechStart,
     UtteranceEnd,
 )
-from voice.ui import StatusLine, status_for, timing_line
+from voice.ui import StatusLine, status_for, timing_line, timing_text
 
 import numpy as np
 
@@ -70,3 +70,9 @@ def test_timing_line_shows_the_turn_decision_and_the_first_sound():
 def test_timing_line_copes_with_a_turn_that_made_no_sound():
     text = timing_line(SimpleNamespace(turn_wait_ms=700, first_audio_s=None))
     assert "first sound" not in text
+
+
+def test_timing_text_has_no_terminal_codes():
+    text = timing_text(SimpleNamespace(turn_wait_ms=700, first_audio_s=1.3))
+    assert text == "(turn ended after 0.70 s of silence, first sound 1.30 s later)"
+    assert "\x1b" not in text

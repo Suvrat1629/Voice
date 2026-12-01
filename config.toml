@@ -2,8 +2,6 @@
 sample_rate = 16000
 channels = 1
 hello_seconds = 3.0
-input_device = "pipewire"
-output_device = "pipewire"
 echo_cancel = false
 
 [vad]

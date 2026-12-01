@@ -64,10 +64,6 @@ class UtteranceSegmenter:
         )
         self._reset()
 
-    @property
-    def in_speech(self) -> bool:
-        return self._speaking
-
     def _reset(self) -> None:
         self._recent.clear()
         self._buffer: list[np.ndarray] = []

@@ -9,6 +9,7 @@ dependencies = [
     "openai>=3.59.0",
     "piper-tts>=1.8.0",
     "pysilero-vad>=3.4.1",
+    "pywebrtc-audio>=0.2.0",
     "python-dotenv>=1.2.4",
     "sounddevice",
 ]
@@ -16,6 +17,10 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest"]
 ami = ["pyarrow"]
+app = [
+    "pywebview[qt]; sys_platform == 'linux'",
+    "pywebview; sys_platform != 'linux'",
+]
 
 [tool.uv]
 default-groups = ["dev", "ami"]
@@ -27,6 +32,7 @@ voice-transcribe = "voice.cli.transcribe_demo:main"
 voice-say = "voice.cli.say_demo:main"
 voice-chat = "voice.cli.chat:main"
 voice-setup = "voice.cli.setup:main"
+voice-app = "voice.app.main:main"
 voice-replay = "voice.cli.replay:main"
 voice-bench = "voice.cli.bench:main"
 voice-ami-pauses = "voice.cli.ami_pauses:main"

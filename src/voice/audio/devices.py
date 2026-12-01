@@ -5,7 +5,7 @@ import time
 import numpy as np
 import sounddevice as sd
 
-from voice.audio.echo import target_node
+from voice.audio.routing import choose_device
 from voice.config import AudioConfig
 
 logger = logging.getLogger(__name__)
@@ -19,7 +19,7 @@ def record(cfg: AudioConfig, seconds: float) -> np.ndarray:
         samplerate=cfg.sample_rate,
         channels=cfg.channels,
         dtype="float32",
-        device=cfg.input_device,
+        device=choose_device(cfg.input_device, "input"),
     )
     sd.wait()
     return samples
@@ -28,16 +28,16 @@ def record(cfg: AudioConfig, seconds: float) -> np.ndarray:
 def play(cfg: AudioConfig, samples: np.ndarray, sample_rate: int | None = None) -> None:
     rate = sample_rate or cfg.sample_rate
     logger.info("Playing %d frames at %d Hz", len(samples), rate)
-    sd.play(samples, samplerate=rate, device=cfg.output_device)
+    sd.play(samples, samplerate=rate, device=choose_device(cfg.output_device, "output"))
     sd.wait()
 
 
 
 class Speaker:
-    def __init__(self, cfg: AudioConfig, volume: float = 1.0, node: str | None = None) -> None:
+    def __init__(self, cfg: AudioConfig, volume: float = 1.0, reference=None) -> None:
         self._cfg = cfg
         self._volume = volume
-        self._node = node
+        self._reference = reference
         self._lock = threading.Lock()
         self._current: threading.Event | None = None
         self._held = threading.Event()
@@ -50,32 +50,38 @@ class Speaker:
         finished = threading.Event()
         position = 0
 
+        def tap(outdata) -> None:
+            if self._reference is not None:
+                self._reference(outdata[:, 0].copy(), rate)
+
         def callback(outdata, frames, time_info, status) -> None:
             nonlocal position
             if cancel.is_set():
                 outdata.fill(0)
+                tap(outdata)
                 raise sd.CallbackStop
             if self._held.is_set():
                 outdata.fill(0)
+                tap(outdata)
                 return
             chunk = data[position : position + frames]
             outdata[: len(chunk)] = chunk
             outdata[len(chunk) :] = 0
+            tap(outdata)
             position += frames
             if position >= len(data):
                 raise sd.CallbackStop
 
         with self._lock:
             self._current = cancel
-        with target_node(self._node):
-            stream = sd.OutputStream(
-                samplerate=rate,
-                channels=1,
-                dtype="float32",
-                device=self._cfg.output_device,
-                callback=callback,
-                finished_callback=finished.set,
-            )
+        stream = sd.OutputStream(
+            samplerate=rate,
+            channels=1,
+            dtype="float32",
+            device=choose_device(self._cfg.output_device, "output"),
+            callback=callback,
+            finished_callback=finished.set,
+        )
         try:
             stream.start()
             deadline = time.monotonic() + len(data) / rate + 5

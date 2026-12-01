@@ -118,14 +118,52 @@ No. In 6 of 6 clearly recognised sentences the grammar mistake survived in the t
 
 ## 6. Echo cancellation
 
-With `echo_cancel = true` the bot loads PipeWire's WebRTC echo canceller around the default devices. With the bot speaking through laptop speakers, the bot's own voice was flagged as speech by the voice detector in 77% of microphone chunks without it, and in 0% with it (the leaked level dropped by about 30 dB). Not measured: whether it keeps your own voice intact when you talk over the bot.
+With `echo_cancel = true` the microphone audio is cleaned by WebRTC's AEC3 echo canceller (the `pywebrtc-audio` package) before the voice detector sees it. The audio the speaker plays is fed to it as the reference. An earlier version used PipeWire's own canceller (Linux only); it was replaced so the same code works on every system.
 
-## 7. Not measured yet
+**Bot speaking through the laptop speakers** (one 18 s recording, built-in speakers and microphone, bot audio only). Share of microphone chunks the voice detector flags as speech, from 3 s on:
 
-- A local model (Ollama, `qwen2.5:3b`) against the Groq model, for speed and for how well it corrects mistakes.
+| | Flagged as speech |
+|---|---|
+| No echo cancellation | 68% |
+| PipeWire's canceller (used earlier, since removed) | 0% |
+| WebRTC in the app, reference 0 to 300 ms ahead of the echo | 0% |
+
+The in-app canceller does not need the reference to be lined up with the echo: it gave 0% at every delay tried. On a synthetic echo (noise-like speech, 60 and 250 ms delay) it removed 36 to 68 dB; with a silent reference nothing was removed.
+
+**Your own voice while the bot talks** (one recorded phrase of the author's, mixed into the speaker recording at three loudness levels). The voice detector still flagged 47 to 64% of the phrase as speech afterwards, so an interruption is still detected. Transcription: at the two quieter levels the words were as good as or better than without the canceller, because the bot's echo otherwise confuses the recogniser; at the loudest level they were slightly worse ("Turn me something about it" for "Tell me something about your family").
+
+Limits: one recording, one room, one speaker. The reference was ideal (sample-exact, no clock drift between speaker and microphone), which a live system does not have. Not yet checked live in the app, on macOS or on Windows.
+
+## 7. Local model against the cloud model
+
+**Speed.** The same 12 clips as section 1, 2 runs each, in real time, with `qwen2.5:3b` through Ollama on this machine (it has a GTX 1650, and Ollama chose how much to offload):
+
+| | Groq 27B | Ollama `qwen2.5:3b` |
+|---|---|---|
+| LLM first token (median) | 0.40 s | 0.16 s |
+| Speech end to first sound (median) | 1.94 s | 1.95 s |
+
+The first request after starting Ollama took 5.3 s while the model loaded. The total did not change because speech synthesis dominates. A CPU-only low-end machine would be slower; that was not measured.
+
+**Correction quality.** 12 sentences with one known mistake each ("Yesterday I go to the market", "She don't like coffee"). A reply counts as fully good if it uses the corrected form, does not repeat the mistake, does not lecture and ends with a question. This is a text match, so one sentence of difference is noise.
+
+| Model | Size | Fully good |
+|---|---|---|
+| Groq `qwen3.8-27b` | cloud | 10 of 12 |
+| `qwen2.5:3b` | 1.9 GB | 8 of 12 |
+| `llama3.1:8b` | 4.9 GB | 7 of 12 |
+| `phi3:mini` | 2.2 GB | 5 of 12 |
+
+The small model sometimes just reacts and skips the correction ("I am agree with you" got "That's great to hear!"). Other small models, such as Llama 3.2 3B and Phi-3.5 mini, were not tried. The correction check was a throwaway script and is not in the repository, so these numbers cannot be regenerated with the commands below.
+
+## 8. Not measured yet
+
 - Kokoro on the GPU, or a shorter first chunk of speech, to cut the 1.1 s of synthesis.
 - Any real language learners. AMI is native speakers in four-person meetings, and the author's recordings are one speaker with a quiet microphone, so learners who pause more are likely to be interrupted more than these numbers suggest.
 - The live feel of the backchannels and of Smart Turn.
+- Echo cancellation in a live conversation through the app, on any system.
+- macOS and Windows: nothing has been run on either.
+- Languages other than English.
 
 ## Reproducing
 

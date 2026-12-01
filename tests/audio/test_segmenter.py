@@ -42,7 +42,6 @@ def test_speech_start_fires_after_min_speech_chunks():
     assert events == []
     events = run(segmenter, [0.9])
     assert events == [SpeechStart()]
-    assert segmenter.in_speech
 
 
 def test_utterance_ends_after_end_silence():
@@ -51,7 +50,6 @@ def test_utterance_ends_after_end_silence():
     assert [type(e) for e in events] == [SpeechStart]
     events = run(segmenter, [0.0])
     assert [type(e) for e in events] == [UtteranceEnd]
-    assert not segmenter.in_speech
 
 
 def test_short_pause_does_not_split_utterance():

@@ -1,12 +1,11 @@
 import threading
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from voice.audio import session
 from voice.audio.segmenter import UtteranceSegmenter
-from voice.audio.session import ChunkSource, Listener, MicSource
+from voice.audio.session import Listener, MicSource, mic_chunks
 from voice.config import AudioConfig, TurnConfig, VadConfig
 from voice.errors import InputExhausted
 from voice.stages.turn import SilenceRule
@@ -23,6 +22,17 @@ class ValueAsProbabilityVad:
 
     def probability(self, chunk):
         return float(chunk[0])
+
+
+class ChunkSource:
+    def __init__(self, chunks):
+        self._chunks = iter(chunks)
+
+    def get(self, timeout=None):
+        try:
+            return next(self._chunks)
+        except StopIteration:
+            raise InputExhausted from None
 
 
 def chunks_for(probabilities):
@@ -312,8 +322,6 @@ def test_listen_ignores_cues_when_there_is_no_callback():
 
 
 def test_listen_passes_pause_events_to_the_callback():
-    from voice.audio.segmenter import PauseCancelled, PauseDetected
-
     seen = []
     turn_cfg = TurnConfig()
     listener = Listener(
@@ -342,20 +350,40 @@ def test_listen_reports_every_event_to_the_event_callback():
     assert isinstance(seen[-1], UtteranceEnd)
 
 
-def test_the_mic_opens_its_stream_on_the_requested_node(monkeypatch):
-    import os
-
+def test_the_mic_runs_each_chunk_through_the_echo_processor(monkeypatch):
     from voice.audio import session
     from voice.config import AudioConfig
 
-    seen = []
+    class Halver:
+        def process(self, chunk):
+            return chunk * 0.5
 
-    class FakeInput:
+    monkeypatch.setattr(session.sd, "InputStream", lambda **kwargs: object())
+    mic = session.MicSource(AudioConfig(), 4, processor=Halver())
+    mic._on_audio(np.full((4, 1), 0.8, dtype="float32"), 4, None, None)
+    assert np.allclose(mic.get(0.1), 0.4)
+
+    plain = session.MicSource(AudioConfig(), 4)
+    plain._on_audio(np.full((4, 1), 0.8, dtype="float32"), 4, None, None)
+    assert np.allclose(plain.get(0.1), 0.8)
+
+
+def test_mic_chunks_yields_what_the_microphone_delivers(monkeypatch):
+    holder = {}
+
+    class FakeStream:
         def __init__(self, **kwargs):
-            seen.append(os.environ.get("PIPEWIRE_NODE"))
+            holder["callback"] = kwargs["callback"]
 
-    monkeypatch.delenv("PIPEWIRE_NODE", raising=False)
-    monkeypatch.setattr(session.sd, "InputStream", FakeInput)
-    session.MicSource(AudioConfig(), 512, node="voice_ec_source")
-    session.MicSource(AudioConfig(), 512)
-    assert seen == ["voice_ec_source", None]
+        def start(self):
+            pass
+
+        def close(self):
+            holder["closed"] = True
+
+    monkeypatch.setattr(session.sd, "InputStream", FakeStream)
+    with mic_chunks(AudioConfig(), 512) as chunks:
+        holder["callback"](np.arange(512, dtype="float32").reshape(512, 1), 512, None, None)
+        chunk = next(chunks)
+    assert chunk.shape == (512,) and chunk[10] == 10.0
+    assert holder["closed"]

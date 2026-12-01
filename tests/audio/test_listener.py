@@ -1,11 +1,8 @@
-from contextlib import contextmanager
-from types import SimpleNamespace
-
 import numpy as np
 import pytest
 
 from voice.audio import listener
-from voice.config import AudioConfig, TurnConfig, VadConfig
+from voice.config import TurnConfig, VadConfig
 from voice.errors import InputExhausted
 from voice.audio.segmenter import SpeechStart, UtteranceEnd, UtteranceSegmenter
 from voice.stages.turn import SilenceRule
@@ -24,21 +21,6 @@ class ValueAsProbabilityVad:
         return float(chunk[0])
 
 
-class FakeInputStream:
-    instances = []
-
-    def __init__(self, **kwargs):
-        self.kwargs = kwargs
-        self.callback = kwargs["callback"]
-        FakeInputStream.instances.append(self)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
 def make_segmenter():
     return UtteranceSegmenter(VadConfig(), 512, 16000, SilenceRule(TurnConfig()))
 
@@ -48,14 +30,6 @@ def chunks_for(probabilities):
 
 
 ONE_UTTERANCE = [0.0] * 5 + [0.9] * 10 + [0.0] * 25
-
-
-def fake_mic_with(chunks):
-    @contextmanager
-    def fake_mic(cfg, chunk_samples):
-        yield iter(chunks)
-
-    return fake_mic
 
 
 def test_detect_events_finds_one_utterance():
@@ -78,78 +52,6 @@ def test_detect_events_is_lazy():
     assert seen == []
     next(events)
     assert len(seen) == 3
-
-
-def test_mic_chunks_opens_stream_with_config(monkeypatch):
-    FakeInputStream.instances.clear()
-    monkeypatch.setattr(listener.sd, "InputStream", FakeInputStream)
-    cfg = AudioConfig(sample_rate=16000, channels=1, input_device="pipewire")
-
-    with listener.mic_chunks(cfg, 512):
-        pass
-
-    kwargs = FakeInputStream.instances[0].kwargs
-    assert kwargs["samplerate"] == 16000
-    assert kwargs["blocksize"] == 512
-    assert kwargs["device"] == "pipewire"
-    assert kwargs["dtype"] == "float32"
-
-
-def test_mic_chunks_yields_audio_pushed_by_callback(monkeypatch):
-    FakeInputStream.instances.clear()
-    monkeypatch.setattr(listener.sd, "InputStream", FakeInputStream)
-
-    with listener.mic_chunks(AudioConfig(), 512) as chunks:
-        indata = np.arange(512, dtype="float32").reshape(512, 1)
-        FakeInputStream.instances[0].callback(indata, 512, None, None)
-        indata[:] = 0
-        chunk = next(chunks)
-
-    assert chunk.shape == (512,)
-    assert chunk[10] == 10.0
-
-
-def test_mic_chunks_drops_when_queue_is_full(monkeypatch, caplog):
-    FakeInputStream.instances.clear()
-    monkeypatch.setattr(listener.sd, "InputStream", FakeInputStream)
-    monkeypatch.setattr(listener, "MAX_QUEUED_CHUNKS", 2)
-
-    with listener.mic_chunks(AudioConfig(), 512):
-        callback = FakeInputStream.instances[0].callback
-        for _ in range(3):
-            callback(np.zeros((512, 1), dtype="float32"), 512, None, None)
-
-    assert "queue full" in caplog.text
-
-
-def test_listen_for_utterance_returns_the_first_utterance(monkeypatch):
-    chunks = chunks_for(ONE_UTTERANCE + [0.9] * 10 + [0.0] * 25)
-    monkeypatch.setattr(listener, "mic_chunks", fake_mic_with(chunks))
-    vad = ValueAsProbabilityVad()
-
-    utterance = listener.listen_for_utterance(AudioConfig(), vad, make_segmenter)
-
-    assert vad.was_reset
-    assert isinstance(utterance, UtteranceEnd)
-    assert 10 * 512 < len(utterance.audio) < 50 * 512
-
-
-def test_listen_for_utterance_builds_a_fresh_segmenter_each_time(monkeypatch):
-    monkeypatch.setattr(listener, "mic_chunks", fake_mic_with(chunks_for(ONE_UTTERANCE)))
-    built = []
-
-    def factory():
-        built.append(1)
-        return make_segmenter()
-
-    listener.listen_for_utterance(AudioConfig(), ValueAsProbabilityVad(), factory)
-    assert built == [1]
-
-
-def test_listen_for_utterance_raises_when_the_mic_ends(monkeypatch):
-    monkeypatch.setattr(listener, "mic_chunks", fake_mic_with(chunks_for([0.0] * 20)))
-    with pytest.raises(InputExhausted):
-        listener.listen_for_utterance(AudioConfig(), ValueAsProbabilityVad(), make_segmenter)
 
 
 def test_wav_chunks_are_whole_chunks_with_trailing_silence():

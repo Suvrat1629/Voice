@@ -5,7 +5,8 @@ from pathlib import Path
 
 from voice.config import load_config
 from voice.errors import ConfigError
-from voice.audio.listener import detect_events, mic_chunks
+from voice.audio.listener import detect_events
+from voice.audio.session import mic_chunks
 from voice.log import setup_logging
 from voice.pipeline import build_pipeline
 from voice.audio.segmenter import SpeechStart, UtteranceEnd

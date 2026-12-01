@@ -14,3 +14,11 @@ def restore_root_logger():
             root.removeHandler(handler)
             handler.close()
     root.setLevel(level)
+
+
+@pytest.fixture(autouse=True)
+def no_real_audio_devices(monkeypatch):
+    from voice.audio import devices, session
+
+    monkeypatch.setattr(devices, "choose_device", lambda device, kind: device)
+    monkeypatch.setattr(session, "choose_device", lambda device, kind: device)
